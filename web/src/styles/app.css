@@ -2430,6 +2430,279 @@ html.light .roadmap-deliverables {
   background: #f8fafc;
 }
 
+/* ---------- Interactive Hybrid Architecture Diagram ---------- */
+.hybrid-arch-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hybrid-arch-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.arch-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.hybrid-arch-canvas {
+  display: grid;
+  grid-template-columns: minmax(205px, 1fr) 44px minmax(240px, 1.15fr) 44px minmax(220px, 1.05fr);
+  align-items: stretch;
+  gap: 0;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(ellipse 65% 60% at 50% 0%, rgba(8, 71, 247, 0.09), transparent 70%),
+    var(--bg-input);
+}
+
+.arch-zone {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(17, 17, 22, 0.55);
+  border: 1px solid var(--border);
+}
+
+.arch-zone-gno {
+  border: 1px dashed rgba(16, 185, 129, 0.36);
+  background:
+    radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.07), transparent 70%),
+    rgba(14, 18, 26, 0.72);
+}
+
+.arch-zone-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.arch-node {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, opacity 0.2s ease;
+}
+
+.arch-node:hover {
+  border-color: rgba(59, 130, 246, 0.55);
+  transform: translateY(-1px);
+}
+
+.arch-node.selected {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px rgba(8, 71, 247, 0.4), 0 8px 22px rgba(8, 71, 247, 0.16);
+}
+
+.arch-node.dimmed {
+  opacity: 0.38;
+}
+
+.arch-lane-card.lane-pull {
+  border-left: 3px solid var(--brand);
+}
+
+.arch-lane-card.lane-push {
+  border-left: 3px solid var(--emerald);
+}
+
+.arch-node-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.arch-node-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.arch-node-icon.cyan {
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.arch-node-icon.blue {
+  background: var(--brand-soft);
+  color: var(--brand-tint);
+}
+
+.arch-node-icon.emerald {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.arch-node-icon.amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.arch-node-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--text);
+  margin-right: auto;
+}
+
+.arch-node-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--brand-tint);
+}
+
+.arch-node-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.arch-node-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.arch-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.arch-mini-chip {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.arch-consumer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(8, 71, 247, 0.12);
+  color: var(--brand-tint);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.arch-consumer-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand-light);
+  color: #ffffff;
+}
+
+.arch-vertical-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  position: relative;
+}
+
+.arch-v-line {
+  width: 1.5px;
+  height: 12px;
+  background: rgba(59, 130, 246, 0.45);
+}
+
+.arch-v-arrow {
+  color: var(--brand-light);
+  margin-top: -4px;
+}
+
+.arch-svg-bridge {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.arch-bridge-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+}
+
+.arch-inspector-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(8, 71, 247, 0.28);
+  background: rgba(8, 71, 247, 0.08);
+}
+
+html.light .hybrid-arch-canvas {
+  background: #f3f6fc;
+}
+
+html.light .arch-zone {
+  background: rgba(255, 255, 255, 0.86);
+}
+
+html.light .arch-zone-gno {
+  background: rgba(236, 253, 245, 0.55);
+}
+
+html.light .arch-consumer-btn {
+  background: rgba(8, 71, 247, 0.08);
+  color: #0847f7;
+}
+
+html.light .arch-inspector-bar {
+  background: rgba(8, 71, 247, 0.06);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .bolt-tape-grid,
@@ -2490,6 +2763,13 @@ html.light .roadmap-deliverables {
   }
   .roadmap-chips-wrap {
     justify-content: flex-start;
+  }
+  .hybrid-arch-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .arch-svg-bridge {
+    display: none;
   }
 }
 

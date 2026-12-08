@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   ArrowRight,
@@ -25,6 +25,7 @@ import { COMPACT_ROADMAP } from "../data/roadmap";
 import { CORE_DEVELOPERS, FOUNDER_PROFILE } from "../data/team";
 import { copyToClipboard, formatFixed } from "../lib/format";
 import { TokenAvatar } from "./TokenAvatar";
+import { HybridArchitectureDiagram } from "./HybridArchitectureDiagram";
 import {
   AnimatedTabs,
   CountingNumber,
@@ -55,14 +56,6 @@ interface LandingHomeProps {
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
-const FLOW_NODES = [
-  { x: 56, y: 78, label: "8 CEX Feeds", sub: "REST + WS", color: "#22d3ee" },
-  { x: 205, y: 78, label: "M-of-N Signers", sub: "Ed25519", color: "#3b82f6" },
-  { x: 356, y: 78, label: "Pull + Bolt API", sub: "/api/pull · /api/bolt", color: "#60a5fa" },
-  { x: 506, y: 78, label: "r/oracle & r/bolt", sub: "TWAP + Commit-Reveal", color: "#34d399" },
-  { x: 648, y: 78, label: "DeFi / AstroDex", sub: "Atomic Settle", color: "#fcd34d" },
-];
-
 const USE_CASE_TABS = DEFI_USE_CASES.map((u) => ({
   id: u.id,
   label: u.label,
@@ -70,120 +63,6 @@ const USE_CASE_TABS = DEFI_USE_CASES.map((u) => ({
 
 const LIVE_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status !== "roadmap");
 const ROADMAP_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status === "roadmap");
-
-const ArchitectureFlowDiagram: React.FC = () => {
-  const reduced = useReducedMotion();
-
-  return (
-    <div className="flow-diagram-box">
-      <svg
-        viewBox="0 0 704 150"
-        className="flow-svg"
-        role="img"
-        aria-label="AstroOracle Pull and Push Hybrid Architecture Flow"
-      >
-        <defs>
-          <filter id="pulseGlow" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
-        <line
-          x1="56"
-          y1="78"
-          x2="648"
-          y2="78"
-          stroke="rgba(148,163,184,0.18)"
-          strokeWidth="2"
-          strokeDasharray="4 4"
-        />
-
-        <path
-          id="pullFastPath"
-          d="M 356 54 C 410 18, 590 18, 648 54"
-          fill="none"
-          stroke="rgba(34,211,238,0.34)"
-          strokeWidth="1.6"
-          strokeDasharray="3 4"
-        />
-        <text
-          x="502"
-          y="21"
-          textAnchor="middle"
-          fill="#67e8f9"
-          fontSize="9.5"
-          fontFamily="JetBrains Mono, monospace"
-        >
-          Atomic Pull Payload (/api/pull)
-        </text>
-
-        {!reduced && (
-          <>
-            <motion.circle
-              r="4"
-              fill="#3b82f6"
-              filter="url(#pulseGlow)"
-              animate={{ cx: [56, 648], cy: [78, 78], opacity: [0, 1, 1, 0] }}
-              transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
-            />
-            <motion.circle
-              r="3.2"
-              fill="#22d3ee"
-              filter="url(#pulseGlow)"
-              animate={{
-                cx: [356, 428, 502, 576, 648],
-                cy: [54, 29, 25, 29, 54],
-                opacity: [0, 1, 1, 1, 0],
-              }}
-              transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut", delay: 0.7 }}
-            />
-          </>
-        )}
-
-        {FLOW_NODES.map((n) => (
-          <g key={n.label}>
-            <rect
-              x={n.x - 52}
-              y={n.y - 24}
-              width="104"
-              height="48"
-              rx="10"
-              fill="#080d1a"
-              stroke={n.color}
-              strokeOpacity="0.45"
-              strokeWidth="1.2"
-            />
-            <text
-              x={n.x}
-              y={n.y - 4}
-              textAnchor="middle"
-              fill="#f1f5f9"
-              fontSize="11"
-              fontWeight="600"
-              fontFamily="Inter, sans-serif"
-            >
-              {n.label}
-            </text>
-            <text
-              x={n.x}
-              y={n.y + 13}
-              textAnchor="middle"
-              fill={n.color}
-              fontSize="9.5"
-              fontFamily="JetBrains Mono, monospace"
-            >
-              {n.sub}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-};
 
 export function LandingHome({
   network,
@@ -553,18 +432,23 @@ export function LandingHome({
           <SpotlightCard className="card bento-wide" delay={0.04} glowColor="rgba(8,71,247,0.18)">
             <div className="card-header">
               <div className="card-title">
-                <Layers size={16} color="var(--cyan)" />
+                <Layers size={16} color="var(--brand-light)" />
                 Pull + Push Hybrid Delivery Architecture
               </div>
-              <span className="badge badge-cyan mono">30.99M gas atomic Pull</span>
+              <div className="row-gap" style={{ gap: 6 }}>
+                <span className="badge badge-info mono">30.99M Gas Atomic Pull</span>
+                <span className="badge badge-ok mono">158 B RingBuffer Push</span>
+              </div>
             </div>
-            <p className="small muted" style={{ marginTop: 0, marginBottom: 12 }}>
-              DeFi borrowers and liquidators attach fresh M-of-N Ed25519 observations directly inside
-              their transaction (<code className="mono">UpdatePricePacked</code> +{" "}
-              <code className="mono">GetPriceStrict</code>), while the Vercel Scheduled relayer keeps
-              baseline feeds fresh on heartbeat and deviation triggers.
+            <p className="small muted" style={{ marginTop: 0, marginBottom: 14 }}>
+              Click any delivery mode or node below to inspect how signed off-chain observations flow
+              through On-Demand Pull, Bolt Perp Streams, and Scheduled Push into GnoVM consumers.
             </p>
-            <ArchitectureFlowDiagram />
+            <HybridArchitectureDiagram
+              onChainState={onChainState}
+              aggHealth={aggHealth}
+              onNavigateTab={onNavigateTab}
+            />
           </SpotlightCard>
 
           <SpotlightCard className="card" delay={0.08} glowColor="rgba(16,185,129,0.16)">
