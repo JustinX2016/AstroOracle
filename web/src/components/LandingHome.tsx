@@ -50,10 +50,10 @@ interface LandingHomeProps {
 
 const FLOW_NODES = [
   { x: 56, y: 78, label: "8 CEX Feeds", sub: "REST + WS", color: "#22d3ee" },
-  { x: 205, y: 78, label: "M-of-N Signers", sub: "Ed25519", color: "#818cf8" },
-  { x: 356, y: 78, label: "Vercel Pull-API", sub: "/api/pull · 4s", color: "#a5b4fc" },
-  { x: 506, y: 78, label: "r/oracle", sub: "TWAP + U128", color: "#34d399" },
-  { x: 648, y: 78, label: "DeFi Vault", sub: "Atomic LTV", color: "#fcd34d" },
+  { x: 205, y: 78, label: "M-of-N Signers", sub: "Ed25519", color: "#3b82f6" },
+  { x: 356, y: 78, label: "Pull + Bolt API", sub: "/api/pull · /api/bolt", color: "#60a5fa" },
+  { x: 506, y: 78, label: "r/oracle & r/bolt", sub: "TWAP + Commit-Reveal", color: "#34d399" },
+  { x: 648, y: 78, label: "DeFi / AstroDex", sub: "Atomic Settle", color: "#fcd34d" },
 ];
 
 const USE_CASE_TABS = DEFI_USE_CASES.map((u) => ({
@@ -118,7 +118,7 @@ const ArchitectureFlowDiagram: React.FC = () => {
           <>
             <motion.circle
               r="4"
-              fill="#818cf8"
+              fill="#3b82f6"
               filter="url(#pulseGlow)"
               animate={{ cx: [56, 648], cy: [78, 78], opacity: [0, 1, 1, 0] }}
               transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
@@ -533,7 +533,7 @@ export function LandingHome({
         </div>
 
         <div className="bento-grid">
-          <SpotlightCard className="card bento-wide" delay={0.04} glowColor="rgba(99,102,241,0.18)">
+          <SpotlightCard className="card bento-wide" delay={0.04} glowColor="rgba(8,71,247,0.18)">
             <div className="card-header">
               <div className="card-title">
                 <Layers size={16} color="var(--cyan)" />
@@ -565,7 +565,7 @@ export function LandingHome({
             </p>
           </SpotlightCard>
 
-          <SpotlightCard className="card" delay={0.12} glowColor="rgba(99,102,241,0.16)">
+          <SpotlightCard className="card" delay={0.12} glowColor="rgba(8,71,247,0.16)">
             <div className="card-header">
               <div className="card-title">
                 <Database size={16} color="var(--indigo)" />
@@ -621,7 +621,7 @@ export function LandingHome({
             <thead>
               <tr>
                 <th>Capability</th>
-                <th style={{ color: "#a5b4fc" }}>AstroOracle (Pull + Push)</th>
+                <th style={{ color: "var(--brand-light)" }}>AstroOracle (Pull + Push)</th>
                 <th>Push-Only Oracles</th>
                 <th>Single-DEX TWAP</th>
               </tr>

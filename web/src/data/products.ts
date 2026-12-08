@@ -163,24 +163,29 @@ const { txHash } = await oracle.executeWithPullViaAdena({
   {
     id: "astro-bolt",
     name: "Astro Bolt",
-    tagline: "Sub-200ms high-frequency signed tick stream for Perpetual DEXs & Options",
+    tagline: "Sub-second WebSocket & SSE signed tick stream with 2-phase Perp Commit -> Reveal on Onyx",
     pillar: "market-data",
     pillarLabel: "Market Data",
-    status: "roadmap",
-    statusLabel: "PROPOSED ROADMAP",
+    status: "live",
+    statusLabel: "LIVE ON ONYX",
     benchmarkRef: "RedStone Bolt / High-Freq Streams",
     summary:
-      "Dedicated low-latency WebSocket fan-out relay paired with block-sequence nonces so perps, orderbooks, and options protocols settle trades against sub-second CEX+DEX composite mark prices.",
-    metrics: ["< 200ms Tick Cadence", "Zero-Copy WS Multiplexer", "Front-Run Sequence Guards"],
-    gnoPrimitive: "r/astrooracle/bolt (commit-reveal + signed tick window)",
+      "Production low-latency stream gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with r/astrooracle/bolt 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
+    metrics: ["Live SSE + WS Streams", "2-Phase Commit -> Reveal", "Monotonic stream_seq Guard"],
+    gnoPrimitive: "r/astrooracle/bolt (CommitPerpOrder + SettlePerpOrderWithBolt)",
     targetUseCases: ["Perpetual Futures (AstroDex)", "On-Chain Options", "Sub-Second Liquidations"],
     architectureSpec:
-      "Proposed Phase F module extending offchain/pkg/fetcher/ws_streamer.go into an edge WebSocket fan-out gateway with 2-phase order settlement (user commit hash at t0 -> M-of-N signed price reveal at t0+1 block) to neutralize oracle front-running.",
-    actionLabel: "Inspect Bolt Spec",
-    codeSnippet: `// Proposed Astro Bolt 2-phase Perp Order Settlement
-const tick = await oracle.subscribeBoltStream("BTC/USD");
-// Phase 1: commit order intent; Phase 2: settle atomically with M-of-N tick
-await boltContract.SettleOrderWithTick(orderID, tick.packed_observations);`,
+      "Streams Ed25519 M-of-N signed ticks with mark/bid/ask bands over RFC 6455 WebSocket & SSE (/api/bolt/v1/stream) and settles AstroDex orders via CommitPerpOrder (block N) -> SettlePerpOrderWithBolt (block N+1) with strict timestamp causality.",
+    actionTab: "bolt",
+    actionLabel: "Open Bolt Streams",
+    codeSnippet: `// Live Astro Bolt 2-phase Perp Order Settlement on Onyx
+const stop = oracle.subscribeBoltStream("BTC/USD", async (tick) => {
+  if (pendingOrder && tick.quorum_met) {
+    await oracle.call(boltRealm, "SettlePerpOrderWithBolt", [
+      pendingOrder.id, tick.stream_seq, tick.packed_observations,
+    ]);
+  }
+});`,
   },
   {
     id: "astro-atom",
@@ -356,23 +361,24 @@ collateralUsd := types.MulDiv64(collateralAmt, pd.Price, 100000000)`,
   {
     id: "bolt",
     name: "Astro Bolt (Streams)",
-    badge: "PROPOSED · RedStone Bolt Model",
-    subtitle: "Sub-200ms continuous WebSocket price streams for Perps & Options",
-    latency: "< 200ms WebSocket stream",
-    gasProfile: "Zero push gas; settle-only verification",
-    storageProfile: "Ephemeral ring slot per market",
+    badge: "LIVE · RedStone Bolt Model",
+    subtitle: "High-frequency WebSocket & SSE streams with 2-phase Perp settlement",
+    latency: "Live SSE / < 200ms Go WS",
+    gasProfile: "Commit 3.15M / Settle 32.18M gas",
+    storageProfile: "Bounded 32-order ring ledger",
     bestFor: "Perpetual futures (AstroDex), leveraged trading, and binary options",
     steps: [
-      "Edge WebSocket cluster aggregates top-of-book CEX ticks every 150–200ms with monotonic sequence IDs.",
-      "Traders submit order commits at block N, locking intent prior to reveal.",
-      "Keeper or trader settles atomically at block N+1 with the matching signed Bolt tick — preventing toxic latency arbitrage.",
+      "Edge gateway (/api/bolt SSE or Go RFC 6455 WS) streams M-of-N signed composite ticks with mark/bid/ask and monotonic stream_seq.",
+      "Traders call r/astrooracle/bolt.CommitPerpOrder at block N, locking pair, side, collateral, and reference price prior to reveal.",
+      "Keeper or trader settles at block N+1 via SettlePerpOrderWithBolt, proving tick timestamp >= commit_time to block toxic arbitrage.",
     ],
-    snippet: `// Proposed Astro Bolt Commit-Reveal Settlement for Gno Perps
-orderID := perpEngine.CommitOrder(cross, "BTC/USD", isLong, sizeUsd)
-// Keeper / user supplies Bolt tick bundle signed within 1s of commit block
-perpEngine.SettleOrder(cross, orderID, boltTick.packed_observations)`,
-    targetTab: "developers",
-    ctaLabel: "Read Architecture & SDK",
+    snippet: `// Live Astro Bolt Commit-Reveal Settlement on Onyx
+// 1. Trader commits perp intent at block N
+bolt.CommitPerpOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, 4692667000000, 150)
+// 2. Keeper / trader supplies fresh Bolt tick at block >= N+1
+bolt.SettlePerpOrderWithBolt(cross, orderID, tick.stream_seq, tick.packed_observations)`,
+    targetTab: "bolt",
+    ctaLabel: "Open Bolt Streams",
   },
   {
     id: "atom",

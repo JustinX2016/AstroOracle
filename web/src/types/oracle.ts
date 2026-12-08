@@ -9,7 +9,9 @@ export interface NetworkConfig {
   explorerUrl: string;
   oracleRealm: string;
   vaultRealm: string;
+  boltRealm?: string;
   aggregatorUrl: string;
+  boltUrl?: string;
 }
 
 export interface NetworkPresetsFile {
@@ -140,7 +142,77 @@ export interface AdenaAccount {
   status?: string;
 }
 
-export type ActiveTab = "home" | "products" | "feeds" | "pull" | "signers" | "governance" | "developers";
+export type ActiveTab =
+  | "home"
+  | "products"
+  | "feeds"
+  | "bolt"
+  | "pull"
+  | "signers"
+  | "governance"
+  | "developers";
+
+export interface BoltTickFrame {
+  feed_id: string;
+  decimals: number;
+  mark_price: number;
+  bid_price: number;
+  ask_price: number;
+  timestamp: number;
+  emitted_at_ms: number;
+  fetch_latency_ms?: number;
+  stream_seq: number;
+  sources_count?: number;
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  observations: Array<{
+    signer_pub_key_hex: string;
+    price: number;
+    timestamp: number;
+    signature_hex: string;
+  }>;
+  packed_observations: string;
+}
+
+export interface BoltOrder {
+  order_id: number;
+  trader: string;
+  feed_id: string;
+  side: "LONG" | "SHORT";
+  size_usd: number;
+  leverage_bps: number;
+  ref_price: number;
+  max_slippage_bps: number;
+  commit_height: number;
+  commit_time: number;
+  status: "COMMITTED" | "SETTLED" | "CANCELLED";
+  fill_price: number;
+  notional_base: number;
+  fill_timestamp: number;
+  fill_height: number;
+  stream_seq: number;
+}
+
+export interface BoltRealmState {
+  min_delay_blocks: number;
+  max_settle_window_sec: number;
+  max_tick_age_sec: number;
+  total_orders: number;
+  settled_count: number;
+  orders: BoltOrder[];
+}
+
+export interface BoltHealth {
+  status: string;
+  mode: string;
+  interval_ms: number;
+  chain_id: string;
+  realm_path: string;
+  bolt_realm: string;
+  threshold: number;
+  allowed_signers: number;
+}
 
 export interface ToastMessage {
   id: number;

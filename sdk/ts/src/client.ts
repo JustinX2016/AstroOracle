@@ -1,9 +1,14 @@
 import type {
   AdenaMessage,
   AdenaProvider,
+  AllBoltTicksResponse,
   AllPricesResponse,
   AstroOracleConfig,
   AtomicPullCallParams,
+  BoltCommitParams,
+  BoltRealmState,
+  BoltSettleParams,
+  BoltTickFrame,
   FeedHistoryResponse,
   OnChainState,
   PriceBundle,
@@ -16,7 +21,9 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
   vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
+  boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
   aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
+  boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
 };
 
 const DEFAULT_MAX_AGE_SEC = 60;
@@ -35,6 +42,7 @@ export class AstroOracleClient {
       ...config,
       rpcUrl: config.rpcUrl.replace(/\/+$/, ""),
       aggregatorUrl: config.aggregatorUrl ? config.aggregatorUrl.replace(/\/+$/, "") : undefined,
+      boltUrl: config.boltUrl ? config.boltUrl.replace(/\/+$/, "") : undefined,
     };
     this.timeoutMs = config.requestTimeoutMs ?? 8000;
   }
@@ -132,6 +140,134 @@ export class AstroOracleClient {
     }
     const raw = await this.qEval(vaultRealm, "ExportVaultJSON()");
     return JSON.parse(raw) as VaultState;
+  }
+
+  /** Queries the configured Astro Bolt commit-reveal realm state via `ExportBoltJSON()`. */
+  async getBoltState(boltRealm = this.config.boltRealm): Promise<BoltRealmState> {
+    if (!boltRealm) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    const raw = await this.qEval(boltRealm, "ExportBoltJSON()");
+    return JSON.parse(raw) as BoltRealmState;
+  }
+
+  /** Fetches the latest high-frequency signed BoltTickFrame for a single feed. */
+  async fetchBoltTick(feedID: string, opts: { fresh?: boolean } = {}): Promise<BoltTickFrame> {
+    const base = this.requireBoltUrl();
+    const qs = opts.fresh ? "?fresh=1" : "";
+    return this.fetchJson<BoltTickFrame>(`${base}/v1/ticks/${encodeURIComponent(feedID)}${qs}`);
+  }
+
+  /** Fetches the latest BoltTickFrames across all active feeds. */
+  async fetchAllBoltTicks(opts: { fresh?: boolean } = {}): Promise<BoltTickFrame[]> {
+    const base = this.requireBoltUrl();
+    const qs = opts.fresh ? "?fresh=1" : "";
+    const res = await this.fetchJson<AllBoltTicksResponse>(`${base}/v1/ticks${qs}`);
+    return Array.isArray(res.ticks) ? res.ticks : [];
+  }
+
+  /** Subscribes to live Astro Bolt ticks via WebSocket (`ws://`/`wss://`) or SSE (`http(s)://`). */
+  subscribeBoltStream(
+    feeds: string[],
+    onTick: (tick: BoltTickFrame) => void,
+    opts: { onError?: (err: unknown) => void; streamUrl?: string } = {}
+  ): { close: () => void } {
+    const base = (opts.streamUrl || this.requireBoltUrl()).replace(/\/+$/, "");
+    const qs = feeds.length > 0 ? `?feeds=${encodeURIComponent(feeds.join(","))}` : "";
+
+    if (/^wss?:\/\//i.test(base)) {
+      const wsUrl = base.endsWith("/ws") ? `${base}${qs}` : `${base}/v1/bolt/ws${qs}`;
+      const WsCtor = (globalThis as unknown as {
+        WebSocket?: new (url: string) => {
+          onmessage: ((ev: { data: string }) => void) | null;
+          onerror: ((ev: unknown) => void) | null;
+          close: () => void;
+        };
+      }).WebSocket;
+      if (!WsCtor) {
+        throw new Error("WebSocket is not available in this runtime");
+      }
+      const ws = new WsCtor(wsUrl);
+      ws.onmessage = (ev) => {
+        try {
+          onTick(JSON.parse(ev.data) as BoltTickFrame);
+        } catch (err) {
+          opts.onError?.(err);
+        }
+      };
+      ws.onerror = (ev) => opts.onError?.(ev);
+      return { close: () => ws.close() };
+    }
+
+    const sseUrl = base.endsWith("/stream")
+      ? `${base}${qs}`
+      : base.includes("/api/bolt")
+      ? `${base}/v1/stream${qs}`
+      : `${base}/v1/bolt/stream${qs}`;
+
+    const EsCtor = (globalThis as unknown as {
+      EventSource?: new (url: string) => {
+        addEventListener: (type: string, fn: (ev: { data: string }) => void) => void;
+        onerror: ((ev: unknown) => void) | null;
+        close: () => void;
+      };
+    }).EventSource;
+    if (!EsCtor) {
+      throw new Error("EventSource is not available in this runtime");
+    }
+    const es = new EsCtor(sseUrl);
+    es.addEventListener("tick", (ev) => {
+      try {
+        onTick(JSON.parse(ev.data) as BoltTickFrame);
+      } catch (err) {
+        opts.onError?.(err);
+      }
+    });
+    es.onerror = (ev) => opts.onError?.(ev);
+    return { close: () => es.close() };
+  }
+
+  /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder`. */
+  buildBoltCommitMessage(params: BoltCommitParams): AdenaMessage {
+    const pkgPath = params.boltRealm ?? this.config.boltRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: pkgPath,
+        func: "CommitPerpOrder",
+        args: [
+          params.feedID,
+          params.side,
+          String(params.sizeUSD),
+          String(params.leverageBps),
+          String(params.refPrice),
+          String(params.maxSlippageBps),
+        ],
+      },
+    };
+  }
+
+  /** Builds an Adena `/vm.m_call` message for Phase 2 `bolt.SettlePerpOrderWithBolt`. */
+  buildBoltSettleMessage(params: BoltSettleParams): AdenaMessage {
+    const pkgPath = params.boltRealm ?? this.config.boltRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: pkgPath,
+        func: "SettlePerpOrderWithBolt",
+        args: [String(params.orderID), String(params.streamSeq), params.packedObservations],
+      },
+    };
   }
 
   /** Evaluates a Gno `vm/qrender` query on the configured oracle realm. */
@@ -282,6 +418,16 @@ export class AstroOracleClient {
       throw new Error("AstroOracleClient: aggregatorUrl is required for Pull-API calls");
     }
     return this.config.aggregatorUrl;
+  }
+
+  private requireBoltUrl(): string {
+    if (this.config.boltUrl) {
+      return this.config.boltUrl;
+    }
+    if (this.config.aggregatorUrl) {
+      return this.config.aggregatorUrl;
+    }
+    throw new Error("AstroOracleClient: boltUrl is required for Bolt stream calls");
   }
 
   private async abciQuery(path: string, data: string): Promise<string> {

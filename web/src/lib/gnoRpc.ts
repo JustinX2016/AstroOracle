@@ -1,4 +1,5 @@
 import type {
+  BoltRealmState,
   ChainStatus,
   FeedHistoryResponse,
   NetworkConfig,
@@ -189,4 +190,13 @@ export async function fetchFeedHistory(
 export async function fetchVaultState(net: NetworkConfig): Promise<VaultState> {
   const jsonStr = await qEvalString(net, net.vaultRealm, "ExportVaultJSON()");
   return JSON.parse(jsonStr) as VaultState;
+}
+
+export async function fetchBoltState(net: NetworkConfig): Promise<BoltRealmState> {
+  const realmPath =
+    net.boltRealm ||
+    net.vaultRealm.replace(/\/demo_vault$/, "/bolt") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+  const jsonStr = await qEvalString(net, realmPath, "ExportBoltJSON()");
+  return JSON.parse(jsonStr) as BoltRealmState;
 }

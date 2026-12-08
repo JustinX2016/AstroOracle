@@ -3,7 +3,9 @@ export interface AstroOracleConfig {
   rpcUrl: string;
   oracleRealm: string;
   vaultRealm?: string;
+  boltRealm?: string;
   aggregatorUrl?: string;
+  boltUrl?: string;
   requestTimeoutMs?: number;
 }
 
@@ -154,4 +156,77 @@ export interface AdenaProvider {
     message?: string;
     data?: { hash?: string };
   }>;
+}
+
+export interface BoltTickFrame {
+  feed_id: string;
+  decimals: number;
+  mark_price: number;
+  bid_price: number;
+  ask_price: number;
+  timestamp: number;
+  emitted_at_ms: number;
+  fetch_latency_ms?: number;
+  stream_seq: number;
+  sources_count?: number;
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  observations: SignedObservation[];
+  packed_observations: string;
+}
+
+export interface AllBoltTicksResponse {
+  chain_id: string;
+  realm_path: string;
+  bolt_realm: string;
+  interval_ms: number;
+  ticks: BoltTickFrame[];
+}
+
+export interface BoltOrder {
+  order_id: number;
+  trader: string;
+  feed_id: string;
+  side: "LONG" | "SHORT";
+  size_usd: number;
+  leverage_bps: number;
+  ref_price: number;
+  max_slippage_bps: number;
+  commit_height: number;
+  commit_time: number;
+  status: "COMMITTED" | "SETTLED" | "CANCELLED";
+  fill_price: number;
+  notional_base: number;
+  fill_timestamp: number;
+  fill_height: number;
+  stream_seq: number;
+}
+
+export interface BoltRealmState {
+  min_delay_blocks: number;
+  max_settle_window_sec: number;
+  max_tick_age_sec: number;
+  total_orders: number;
+  settled_count: number;
+  orders: BoltOrder[];
+}
+
+export interface BoltCommitParams {
+  caller: string;
+  feedID: string;
+  side: "LONG" | "SHORT";
+  sizeUSD: string | number;
+  leverageBps: string | number;
+  refPrice: string | number;
+  maxSlippageBps: string | number;
+  boltRealm?: string;
+}
+
+export interface BoltSettleParams {
+  caller: string;
+  orderID: string | number;
+  streamSeq: string | number;
+  packedObservations: string;
+  boltRealm?: string;
 }

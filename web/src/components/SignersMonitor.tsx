@@ -59,7 +59,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics }: Si
         <div className="progress-track" style={{ marginBottom: 16 }}>
           <div
             className="progress-fill"
-            style={{ width: `${pct}%`, background: "linear-gradient(90deg, #6366f1, #22d3ee)" }}
+            style={{ width: `${pct}%`, background: "linear-gradient(90deg, #0847f7, #22d3ee)" }}
           />
         </div>
 

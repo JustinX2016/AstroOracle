@@ -148,9 +148,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       >
         <defs>
           <linearGradient id="astroAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.34" />
-            <stop offset="85%" stopColor="#6366f1" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+            <stop offset="0%" stopColor="#0847f7" stopOpacity="0.34" />
+            <stop offset="85%" stopColor="#0847f7" stopOpacity="0.02" />
+            <stop offset="100%" stopColor="#0847f7" stopOpacity="0" />
           </linearGradient>
         </defs>
 
@@ -204,7 +204,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <path
             d={linePath}
             fill="none"
-            stroke="#818cf8"
+            stroke="#3b82f6"
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -217,7 +217,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             y1={padT}
             x2={activePoint.x}
             y2={padT + plotH}
-            stroke="rgba(129,140,248,0.4)"
+            stroke="rgba(59,130,246,0.4)"
             strokeDasharray="2 3"
           />
         )}
@@ -227,14 +227,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           return (
             <g key={p.round.round_id || idx}>
               {isActive && (
-                <circle cx={p.x} cy={p.y} r="7" fill="rgba(99,102,241,0.22)" />
+                <circle cx={p.x} cy={p.y} r="7" fill="rgba(8,71,247,0.22)" />
               )}
               <circle
                 cx={p.x}
                 cy={p.y}
                 r={isActive ? 4 : 2.6}
-                fill={isActive ? "#a5b4fc" : "#6366f1"}
-                stroke="#070a14"
+                fill={isActive ? "#60a5fa" : "#0847f7"}
+                stroke="#09090c"
                 strokeWidth="1.5"
               />
             </g>

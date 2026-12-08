@@ -16,9 +16,9 @@ function getTheme(base: string): TokenTheme {
   switch (base) {
     case "GNOT":
       return {
-        bg: "linear-gradient(135deg, rgba(99,102,241,0.28), rgba(14,165,233,0.2))",
-        border: "rgba(99,102,241,0.45)",
-        text: "#a5b4fc",
+        bg: "linear-gradient(135deg, rgba(8,71,247,0.28), rgba(14,165,233,0.2))",
+        border: "rgba(8,71,247,0.5)",
+        text: "#60a5fa",
         glyph: (
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9">
             <path d="M12 3l7.5 4.5v9L12 21l-7.5-4.5v-9L12 3z" />
@@ -35,9 +35,9 @@ function getTheme(base: string): TokenTheme {
       };
     case "ETH":
       return {
-        bg: "linear-gradient(135deg, rgba(139,92,246,0.28), rgba(99,102,241,0.14))",
-        border: "rgba(139,92,246,0.45)",
-        text: "#c4b5fd",
+        bg: "linear-gradient(135deg, rgba(59,130,246,0.28), rgba(8,71,247,0.14))",
+        border: "rgba(59,130,246,0.45)",
+        text: "#93c5fd",
         glyph: (
           <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
             <path d="M12 2.5L6.5 12l5.5 3.2 5.5-3.2L12 2.5zm0 14.3L6.5 13.6 12 21.5l5.5-7.9-5.5 3.2z" />

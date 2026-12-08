@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { BoltStreamsView } from "./components/BoltStreamsView";
 import { ConfigModal } from "./components/ConfigModal";
 import { DeveloperGuide } from "./components/DeveloperGuide";
 import { FeedsDashboard } from "./components/FeedsDashboard";
@@ -8,16 +9,19 @@ import { Header } from "./components/Header";
 import { LandingHome } from "./components/LandingHome";
 import { ProductsPage } from "./components/ProductsPage";
 import { PullVaultPlayground } from "./components/PullVaultPlayground";
+import { Sidebar } from "./components/Sidebar";
 import { SignersMonitor } from "./components/SignersMonitor";
 import { ToastStack } from "./components/Toast";
 import { callRealmViaAdena, connectAdena, isAdenaInstalled, switchAdenaNetwork } from "./lib/adena";
 import { fetchAggregatorHealth, fetchAggregatorMetrics, fetchAggregatorPrices } from "./lib/aggregator";
-import { fetchChainStatus, fetchOracleState, fetchVaultState } from "./lib/gnoRpc";
+import { fetchBoltState, fetchChainStatus, fetchOracleState, fetchVaultState } from "./lib/gnoRpc";
 import type {
   ActiveTab,
   AdenaAccount,
   AggregatorBundle,
   AggregatorHealth,
+  BoltHealth,
+  BoltRealmState,
   ChainStatus,
   NetworkConfig,
   NetworkPresetsFile,
@@ -28,8 +32,10 @@ import type {
 } from "./types/oracle";
 
 const ENV_AGG_URL = import.meta.env.VITE_AGGREGATOR_URL?.trim();
+const ENV_BOLT_URL = import.meta.env.VITE_BOLT_URL?.trim();
 const ENV_ORACLE_REALM = import.meta.env.VITE_ORACLE_REALM?.trim();
 const ENV_VAULT_REALM = import.meta.env.VITE_VAULT_REALM?.trim();
+const ENV_BOLT_REALM = import.meta.env.VITE_BOLT_REALM?.trim();
 
 function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
   return list.map((n) => {
@@ -38,7 +44,9 @@ function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
       ...n,
       oracleRealm: ENV_ORACLE_REALM || n.oracleRealm,
       vaultRealm: ENV_VAULT_REALM || n.vaultRealm,
+      boltRealm: ENV_BOLT_REALM || n.boltRealm,
       aggregatorUrl: ENV_AGG_URL || n.aggregatorUrl,
+      boltUrl: ENV_BOLT_URL || n.boltUrl,
     };
   });
 }
@@ -55,7 +63,9 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     explorerUrl: "https://gnoscan.io",
     oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
     vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
+    boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
     aggregatorUrl: "/api/pull",
+    boltUrl: "/api/bolt",
   },
   {
     id: "local",
@@ -68,11 +78,23 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     explorerUrl: "",
     oracleRealm: "gno.land/r/astrooracle/oracle",
     vaultRealm: "gno.land/r/astrooracle/demo_vault",
+    boltRealm: "gno.land/r/astrooracle/bolt",
     aggregatorUrl: "http://127.0.0.1:8080",
+    boltUrl: "http://127.0.0.1:8090",
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v3";
+const STORAGE_KEY = "astrooracle_network_overrides_v4";
+const THEME_STORAGE_KEY = "astrooracle_theme";
+
+async function fetchBoltHealthSafe(boltUrl?: string): Promise<BoltHealth | null> {
+  const base = (boltUrl || "/api/bolt").replace(/\/+$/, "");
+  const resp = await fetch(`${base}/health`);
+  if (!resp.ok) {
+    throw new Error(`Bolt health HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as BoltHealth;
+}
 
 export function App() {
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
@@ -85,6 +107,8 @@ export function App() {
   const [onChainState, setOnChainState] = useState<OnChainState | null>(null);
   const [onChainError, setOnChainError] = useState<string | null>(null);
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const [boltState, setBoltState] = useState<BoltRealmState | null>(null);
+  const [boltHealth, setBoltHealth] = useState<BoltHealth | null>(null);
 
   const [aggHealth, setAggHealth] = useState<AggregatorHealth | null>(null);
   const [bundles, setBundles] = useState<AggregatorBundle[]>([]);
@@ -93,6 +117,24 @@ export function App() {
   const [account, setAccount] = useState<AdenaAccount | null>(null);
   const [loading, setLoading] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return saved === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("light", theme === "light");
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const adenaInstalled = isAdenaInstalled();
   const activeNetwork = networks.find((n) => n.id === activeNetId) ?? networks[0];
@@ -147,14 +189,17 @@ export function App() {
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [statusRes, oracleRes, vaultRes, healthRes, pricesRes, metricsRes] = await Promise.allSettled([
-        fetchChainStatus(activeNetwork),
-        fetchOracleState(activeNetwork),
-        fetchVaultState(activeNetwork),
-        fetchAggregatorHealth(activeNetwork.aggregatorUrl),
-        fetchAggregatorPrices(activeNetwork.aggregatorUrl),
-        fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
-      ]);
+      const [statusRes, oracleRes, vaultRes, boltRes, boltHealthRes, healthRes, pricesRes, metricsRes] =
+        await Promise.allSettled([
+          fetchChainStatus(activeNetwork),
+          fetchOracleState(activeNetwork),
+          fetchVaultState(activeNetwork),
+          fetchBoltState(activeNetwork),
+          fetchBoltHealthSafe(activeNetwork.boltUrl),
+          fetchAggregatorHealth(activeNetwork.aggregatorUrl),
+          fetchAggregatorPrices(activeNetwork.aggregatorUrl),
+          fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
+        ]);
 
       setChainStatus(statusRes.status === "fulfilled" ? statusRes.value : null);
 
@@ -168,6 +213,8 @@ export function App() {
       }
 
       setVaultState(vaultRes.status === "fulfilled" ? vaultRes.value : null);
+      setBoltState(boltRes.status === "fulfilled" ? boltRes.value : null);
+      setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
       setAggHealth(healthRes.status === "fulfilled" ? healthRes.value : null);
       setBundles(pricesRes.status === "fulfilled" ? pricesRes.value.feeds : []);
       setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value : null);
@@ -290,120 +337,201 @@ export function App() {
     );
   };
 
+  const resolvedBoltRealm =
+    activeNetwork.boltRealm ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+
+  const handleBoltCommit = async (params: {
+    feedID: string;
+    side: "LONG" | "SHORT";
+    sizeUSD: string;
+    leverageBps: string;
+    refPrice: string;
+    maxSlippageBps: string;
+  }) => {
+    await handleCallRealm(
+      resolvedBoltRealm,
+      "CommitPerpOrder",
+      [
+        params.feedID,
+        params.side,
+        params.sizeUSD,
+        params.leverageBps,
+        params.refPrice,
+        params.maxSlippageBps,
+      ],
+      `Commit ${params.feedID} ${params.side}`
+    );
+  };
+
+  const handleBoltSettle = async (params: {
+    orderID: string;
+    streamSeq: string;
+    packedObservations: string;
+  }) => {
+    await handleCallRealm(
+      resolvedBoltRealm,
+      "SettlePerpOrderWithBolt",
+      [params.orderID, params.streamSeq, params.packedObservations],
+      `Settle Bolt #${params.orderID}`
+    );
+  };
+
+  const handleBoltCancel = async (orderID: string) => {
+    await handleCallRealm(
+      resolvedBoltRealm,
+      "CancelExpiredOrder",
+      [orderID],
+      `Cancel Bolt #${orderID}`
+    );
+  };
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="app-shell">
-        <Header
-          networks={networks}
-          activeNetwork={activeNetwork}
+      <div className="workspace-layout">
+        <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          onSelectNetwork={(id) => void handleSelectNetwork(id)}
-          chainStatus={chainStatus}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setMobileNavOpen(false);
+          }}
+          activeNetwork={activeNetwork}
           onChainState={onChainState}
-          aggHealth={aggHealth}
-          account={account}
-          adenaInstalled={adenaInstalled}
-          onConnectWallet={() => void handleConnectWallet()}
-          onOpenConfig={() => setConfigOpen(true)}
-          onRefresh={() => void refreshAll()}
-          loading={loading}
+          boltHealth={boltHealth}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
         />
 
-        <main className="container">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {activeTab === "home" && (
-                <LandingHome
-                  network={activeNetwork}
-                  chainStatus={chainStatus}
-                  onChainState={onChainState}
-                  aggHealth={aggHealth}
-                  bundles={bundles}
-                  onNavigateTab={setActiveTab}
-                  onSelectFeedAndOpen={(fid) => {
-                    setSelectedFeedId(fid);
-                    setActiveTab("feeds");
-                  }}
-                  onNotify={notify}
-                />
-              )}
+        <div className="workspace-main">
+          <Header
+            activeTab={activeTab}
+            networks={networks}
+            activeNetwork={activeNetwork}
+            onSelectNetwork={(id) => void handleSelectNetwork(id)}
+            chainStatus={chainStatus}
+            onChainState={onChainState}
+            aggHealth={aggHealth}
+            boltHealth={boltHealth}
+            account={account}
+            adenaInstalled={adenaInstalled}
+            onConnectWallet={() => void handleConnectWallet()}
+            onOpenConfig={() => setConfigOpen(true)}
+            onRefresh={() => void refreshAll()}
+            onToggleMobileNav={() => setMobileNavOpen((v) => !v)}
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            onNotify={notify}
+            loading={loading}
+          />
 
-              {activeTab === "products" && (
-                <ProductsPage
-                  network={activeNetwork}
-                  aggHealth={aggHealth}
-                  onChainState={onChainState}
-                  onNavigateTab={setActiveTab}
-                  onNotify={notify}
-                />
-              )}
+          <main className="container">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {activeTab === "home" && (
+                  <LandingHome
+                    network={activeNetwork}
+                    chainStatus={chainStatus}
+                    onChainState={onChainState}
+                    aggHealth={aggHealth}
+                    bundles={bundles}
+                    onNavigateTab={setActiveTab}
+                    onSelectFeedAndOpen={(fid) => {
+                      setSelectedFeedId(fid);
+                      setActiveTab("feeds");
+                    }}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeTab === "feeds" && (
-                <FeedsDashboard
-                  network={activeNetwork}
-                  chainStatus={chainStatus}
-                  onChainState={onChainState}
-                  onChainError={onChainError}
-                  bundles={bundles}
-                  metrics={metrics}
-                  selectedFeedId={selectedFeedId}
-                  onSelectFeed={setSelectedFeedId}
-                  onPullUpdate={handlePullUpdate}
-                  onNavigateTab={setActiveTab}
-                  onOpenConfig={() => setConfigOpen(true)}
-                  onNotify={notify}
-                />
-              )}
+                {activeTab === "products" && (
+                  <ProductsPage
+                    network={activeNetwork}
+                    aggHealth={aggHealth}
+                    onChainState={onChainState}
+                    onNavigateTab={setActiveTab}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeTab === "pull" && (
-                <PullVaultPlayground
-                  network={activeNetwork}
-                  bundles={bundles}
-                  vaultState={vaultState}
-                  onExecuteVaultPull={handleExecuteVaultPull}
-                  onNotify={notify}
-                />
-              )}
+                {activeTab === "feeds" && (
+                  <FeedsDashboard
+                    network={activeNetwork}
+                    chainStatus={chainStatus}
+                    onChainState={onChainState}
+                    onChainError={onChainError}
+                    bundles={bundles}
+                    metrics={metrics}
+                    selectedFeedId={selectedFeedId}
+                    onSelectFeed={setSelectedFeedId}
+                    onPullUpdate={handlePullUpdate}
+                    onNavigateTab={setActiveTab}
+                    onOpenConfig={() => setConfigOpen(true)}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeTab === "signers" && (
-                <SignersMonitor
-                  onChainState={onChainState}
-                  aggHealth={aggHealth}
-                  bundles={bundles}
-                  metrics={metrics}
-                />
-              )}
+                {activeTab === "bolt" && (
+                  <BoltStreamsView
+                    network={activeNetwork}
+                    boltState={boltState}
+                    boltHealth={boltHealth}
+                    chainStatus={chainStatus}
+                    onCommitOrder={handleBoltCommit}
+                    onSettleOrder={handleBoltSettle}
+                    onCancelOrder={handleBoltCancel}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeTab === "governance" && (
-                <GovernancePanel
-                  network={activeNetwork}
-                  onChainState={onChainState}
-                  account={account}
-                  onCallOracle={(func, args, label) =>
-                    handleCallRealm(activeNetwork.oracleRealm, func, args, label)
-                  }
-                  onNotify={notify}
-                />
-              )}
+                {activeTab === "pull" && (
+                  <PullVaultPlayground
+                    network={activeNetwork}
+                    bundles={bundles}
+                    vaultState={vaultState}
+                    onExecuteVaultPull={handleExecuteVaultPull}
+                    onNotify={notify}
+                  />
+                )}
 
-              {activeTab === "developers" && (
-                <DeveloperGuide network={activeNetwork} onNotify={notify} />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </main>
+                {activeTab === "signers" && (
+                  <SignersMonitor
+                    onChainState={onChainState}
+                    aggHealth={aggHealth}
+                    bundles={bundles}
+                    metrics={metrics}
+                  />
+                )}
 
-        <footer className="app-footer">
-          AstroOracle · Apache-2.0 · Live on Gno.land Onyx Testnet (`onyx-1`) ·{" "}
-          <span className="mono">{activeNetwork.oracleRealm}</span>
-        </footer>
+                {activeTab === "governance" && (
+                  <GovernancePanel
+                    network={activeNetwork}
+                    onChainState={onChainState}
+                    account={account}
+                    onCallOracle={(func, args, label) =>
+                      handleCallRealm(activeNetwork.oracleRealm, func, args, label)
+                    }
+                    onNotify={notify}
+                  />
+                )}
+
+                {activeTab === "developers" && (
+                  <DeveloperGuide network={activeNetwork} onNotify={notify} />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          <footer className="app-footer">
+            AstroOracle · Apache-2.0 · Live on Gno.land Onyx Testnet (`onyx-1`) ·{" "}
+            <span className="mono">{activeNetwork.oracleRealm}</span>
+          </footer>
+        </div>
 
         {configOpen && (
           <ConfigModal

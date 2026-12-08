@@ -146,7 +146,7 @@ export function ProductsPage({
       </StarsBackground>
 
       {/* Delivery Model Spotlight (RedStone Core / Classic / Bolt / Atom style) */}
-      <SpotlightCard className="card" delay={0.04} glowColor="rgba(99,102,241,0.16)">
+      <SpotlightCard className="card" delay={0.04} glowColor="rgba(8,71,247,0.16)">
         <div className="section-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
           <div>
             <div className="hero-eyebrow">Delivery &amp; Value Capture Models</div>

@@ -66,6 +66,26 @@ export function ConfigModal({ network, onSave, onReset, onClose }: ConfigModalPr
           />
         </div>
 
+        <div className="field">
+          <label>Astro Bolt Realm Path (2-Phase Perp Settlement)</label>
+          <input
+            className="input mono"
+            value={form.boltRealm || ""}
+            onChange={(e) => setForm({ ...form, boltRealm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/bolt"
+          />
+        </div>
+
+        <div className="field">
+          <label>Astro Bolt Stream Gateway URL (/api/bolt or ws://)</label>
+          <input
+            className="input mono"
+            value={form.boltUrl || ""}
+            onChange={(e) => setForm({ ...form, boltUrl: e.target.value.trim() })}
+            placeholder="/api/bolt"
+          />
+        </div>
+
         <div className="row-gap" style={{ justifyContent: "space-between", marginTop: 14 }}>
           <button
             type="button"

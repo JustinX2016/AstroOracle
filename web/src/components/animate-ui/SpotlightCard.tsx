@@ -19,7 +19,7 @@ export const SpotlightCard: React.FC<SpotlightCardProps> = ({
   className = "",
   style,
   delay = 0,
-  glowColor = "rgba(99, 102, 241, 0.16)",
+  glowColor = "rgba(8, 71, 247, 0.16)",
   onClick,
 }) => {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);

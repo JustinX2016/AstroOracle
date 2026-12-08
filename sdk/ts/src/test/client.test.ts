@@ -67,6 +67,27 @@ test("AstroOracleClient fetches fresh bundles, queries Onyx ABCI, and builds Ade
       );
       return;
     }
+    if (req.url === "/v1/ticks/BTC%2FUSD") {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          feed_id: "BTC/USD",
+          decimals: 8,
+          mark_price: 4691820000000,
+          bid_price: 4690881636000,
+          ask_price: 4692758364000,
+          timestamp: nowSec,
+          emitted_at_ms: nowSec * 1000,
+          stream_seq: 42,
+          threshold: 3,
+          signer_count: 3,
+          quorum_met: true,
+          observations: gnotBundle.observations,
+          packed_observations: gnotBundle.packed_observations,
+        })
+      );
+      return;
+    }
     if (req.method === "POST" && req.url === "/") {
       const stateJson = JSON.stringify({
         chain_id: "onyx-1",
@@ -110,7 +131,32 @@ test("AstroOracleClient fetches fresh bundles, queries Onyx ABCI, and builds Ade
     const client = AstroOracleClient.forOnyx({
       rpcUrl: baseUrl,
       aggregatorUrl: baseUrl,
+      boltUrl: baseUrl,
     });
+
+    const boltTick = await client.fetchBoltTick("BTC/USD");
+    assert.equal(boltTick.feed_id, "BTC/USD");
+    assert.equal(boltTick.stream_seq, 42);
+    assert(boltTick.bid_price < boltTick.mark_price && boltTick.ask_price > boltTick.mark_price);
+
+    const commitMsg = client.buildBoltCommitMessage({
+      caller: "g1user",
+      feedID: "BTC/USD",
+      side: "LONG",
+      sizeUSD: "100000000000",
+      leverageBps: 100000,
+      refPrice: boltTick.mark_price,
+      maxSlippageBps: 500,
+    });
+    assert.equal(commitMsg.value.func, "CommitPerpOrder");
+
+    const settleMsg = client.buildBoltSettleMessage({
+      caller: "g1user",
+      orderID: 1,
+      streamSeq: boltTick.stream_seq,
+      packedObservations: boltTick.packed_observations,
+    });
+    assert.equal(settleMsg.value.func, "SettlePerpOrderWithBolt");
 
     const bundle = await client.fetchPullBundle("GNOT/USD", { maxAgeSec: 60 });
     assert.equal(bundle.feed_id, "GNOT/USD");

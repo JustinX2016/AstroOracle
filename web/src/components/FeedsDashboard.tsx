@@ -195,7 +195,7 @@ export function FeedsDashboard({
 
       {/* KPI Row */}
       <div className="kpi-grid">
-        <SpotlightCard className="kpi-card" delay={0.02} glowColor="rgba(99,102,241,0.16)">
+        <SpotlightCard className="kpi-card" delay={0.02} glowColor="rgba(8,71,247,0.16)">
           <div className="kpi-label">
             <span>Active Feeds</span>
             <TrendingUp size={13} color="var(--indigo)" />

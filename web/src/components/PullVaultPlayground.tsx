@@ -289,7 +289,7 @@ export function PullVaultPlayground({
                   style={{
                     width: `${ltvPct}%`,
                     background: estHealthy
-                      ? "linear-gradient(90deg, #6366f1, #10b981)"
+                      ? "linear-gradient(90deg, #0847f7, #10b981)"
                       : "linear-gradient(90deg, #f59e0b, #ef4444)",
                   }}
                 />

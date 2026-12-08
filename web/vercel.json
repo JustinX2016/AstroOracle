@@ -21,6 +21,10 @@
       "destination": "/api/pull?route=:path*"
     },
     {
+      "source": "/api/bolt/:path*",
+      "destination": "/api/bolt?route=:path*"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

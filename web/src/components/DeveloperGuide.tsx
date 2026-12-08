@@ -185,7 +185,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
               {LIVE_CONTRACTS.map((c) => (
                 <tr key={c.path}>
                   <td style={{ fontWeight: 600 }}>{c.name}</td>
-                  <td className="mono small" style={{ color: "#a5b4fc" }}>
+                  <td className="mono small" style={{ color: "var(--brand-light)" }}>
                     {c.path}
                   </td>
                   <td className="mono">#{c.height}</td>
