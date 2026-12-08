@@ -6,6 +6,7 @@ import { FeedsDashboard } from "./components/FeedsDashboard";
 import { GovernancePanel } from "./components/GovernancePanel";
 import { Header } from "./components/Header";
 import { LandingHome } from "./components/LandingHome";
+import { ProductsPage } from "./components/ProductsPage";
 import { PullVaultPlayground } from "./components/PullVaultPlayground";
 import { SignersMonitor } from "./components/SignersMonitor";
 import { ToastStack } from "./components/Toast";
@@ -323,11 +324,23 @@ export function App() {
                   network={activeNetwork}
                   chainStatus={chainStatus}
                   onChainState={onChainState}
+                  aggHealth={aggHealth}
+                  bundles={bundles}
                   onNavigateTab={setActiveTab}
                   onSelectFeedAndOpen={(fid) => {
                     setSelectedFeedId(fid);
                     setActiveTab("feeds");
                   }}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "products" && (
+                <ProductsPage
+                  network={activeNetwork}
+                  aggHealth={aggHealth}
+                  onChainState={onChainState}
+                  onNavigateTab={setActiveTab}
                   onNotify={notify}
                 />
               )}

@@ -1,21 +1,26 @@
-import React from "react";
-import { motion, useReducedMotion } from "motion/react";
+import React, { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Activity,
   ArrowRight,
   Blocks,
+  Boxes,
   CheckCircle2,
   Code2,
   Copy,
   Database,
   ExternalLink,
   Layers,
+  Lock,
   ShieldCheck,
+  Sparkles,
   Zap,
 } from "lucide-react";
+import { ASTRO_PRODUCTS, DEFI_USE_CASES } from "../data/products";
 import { copyToClipboard, formatFixed } from "../lib/format";
 import { TokenAvatar } from "./TokenAvatar";
 import {
+  AnimatedTabs,
   CountingNumber,
   GradientText,
   RippleButton,
@@ -25,6 +30,8 @@ import {
 } from "./animate-ui";
 import type {
   ActiveTab,
+  AggregatorBundle,
+  AggregatorHealth,
   ChainStatus,
   NetworkConfig,
   OnChainState,
@@ -34,31 +41,41 @@ interface LandingHomeProps {
   network: NetworkConfig;
   chainStatus: ChainStatus | null;
   onChainState: OnChainState | null;
+  aggHealth?: AggregatorHealth | null;
+  bundles?: AggregatorBundle[];
   onNavigateTab: (tab: ActiveTab) => void;
   onSelectFeedAndOpen: (feedId: string) => void;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
 const FLOW_NODES = [
-  { x: 56, y: 78, label: "6 CEX WS", sub: "< 1s ticks", color: "#22d3ee" },
+  { x: 56, y: 78, label: "8 CEX Feeds", sub: "REST + WS", color: "#22d3ee" },
   { x: 205, y: 78, label: "M-of-N Signers", sub: "Ed25519", color: "#818cf8" },
-  { x: 356, y: 78, label: "Pull-API / Relay", sub: "0.365 GNOT", color: "#a5b4fc" },
+  { x: 356, y: 78, label: "Vercel Pull-API", sub: "/api/pull · 4s", color: "#a5b4fc" },
   { x: 506, y: 78, label: "r/oracle", sub: "TWAP + U128", color: "#34d399" },
   { x: 648, y: 78, label: "DeFi Vault", sub: "Atomic LTV", color: "#fcd34d" },
 ];
+
+const USE_CASE_TABS = DEFI_USE_CASES.map((u) => ({
+  id: u.id,
+  label: u.label,
+}));
+
+const LIVE_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status !== "roadmap");
+const ROADMAP_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status === "roadmap");
 
 const ArchitectureFlowDiagram: React.FC = () => {
   const reduced = useReducedMotion();
 
   return (
     <div className="flow-diagram-box">
-      <svg viewBox="0 0 704 150" className="flow-svg" role="img" aria-label="AstroOracle Pull and Push Hybrid Architecture Flow">
+      <svg
+        viewBox="0 0 704 150"
+        className="flow-svg"
+        role="img"
+        aria-label="AstroOracle Pull and Push Hybrid Architecture Flow"
+      >
         <defs>
-          <linearGradient id="flowLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.6" />
-            <stop offset="50%" stopColor="#6366f1" stopOpacity="0.8" />
-            <stop offset="100%" stopColor="#10b981" stopOpacity="0.7" />
-          </linearGradient>
           <filter id="pulseGlow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="3" result="blur" />
             <feMerge>
@@ -68,7 +85,6 @@ const ArchitectureFlowDiagram: React.FC = () => {
           </filter>
         </defs>
 
-        {/* Connector track */}
         <line
           x1="56"
           y1="78"
@@ -79,7 +95,6 @@ const ArchitectureFlowDiagram: React.FC = () => {
           strokeDasharray="4 4"
         />
 
-        {/* Upper Pull fast-path arc */}
         <path
           id="pullFastPath"
           d="M 356 54 C 410 18, 590 18, 648 54"
@@ -88,11 +103,17 @@ const ArchitectureFlowDiagram: React.FC = () => {
           strokeWidth="1.6"
           strokeDasharray="3 4"
         />
-        <text x="502" y="21" textAnchor="middle" fill="#67e8f9" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-          Atomic Pull Payload (&lt;1s off-chain)
+        <text
+          x="502"
+          y="21"
+          textAnchor="middle"
+          fill="#67e8f9"
+          fontSize="9.5"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          Atomic Pull Payload (/api/pull)
         </text>
 
-        {/* Animated traveling signal dots */}
         {!reduced && (
           <>
             <motion.circle
@@ -116,7 +137,6 @@ const ArchitectureFlowDiagram: React.FC = () => {
           </>
         )}
 
-        {/* Architecture Nodes */}
         {FLOW_NODES.map((n) => (
           <g key={n.label}>
             <rect
@@ -162,12 +182,19 @@ export function LandingHome({
   network,
   chainStatus,
   onChainState,
+  aggHealth,
+  bundles,
   onNavigateTab,
   onSelectFeedAndOpen,
   onNotify,
 }: LandingHomeProps) {
+  const [activeUseCaseId, setActiveUseCaseId] = useState<(typeof DEFI_USE_CASES)[number]["id"]>("lending");
+
   const feeds = onChainState?.feeds ?? [];
   const latestBlock = chainStatus?.latestBlockHeight ?? onChainState?.block_height ?? 0;
+  const activeUseCase =
+    DEFI_USE_CASES.find((u) => u.id === activeUseCaseId) ?? DEFI_USE_CASES[0];
+  const pullLiveCount = bundles?.length ?? 0;
 
   return (
     <div className="landing-stack">
@@ -194,40 +221,52 @@ export function LandingHome({
             <span className="badge badge-info mono">
               Quorum {onChainState ? `${onChainState.threshold}/${onChainState.signer_count}` : "3/3"} Ed25519
             </span>
+
+            {aggHealth && (
+              <button
+                type="button"
+                className="badge badge-ok mono"
+                style={{ cursor: "pointer" }}
+                onClick={() => onNavigateTab("pull")}
+              >
+                <span className="live-dot" />
+                Pull-API Live{pullLiveCount > 0 ? ` · ${pullLiveCount} feeds` : ""}
+              </button>
+            )}
           </div>
 
           <h1 className="landing-h1">
-            <GradientText>Sub-Second Pull &amp; Push Oracle</GradientText>
+            <GradientText>Modular Pull &amp; Push Oracle</GradientText>
             <br />
-            Built Natively for Gno.land
+            Standard for Gno.land Finance
           </h1>
 
           <p className="landing-lead">
-            Institutional price feeds combining <strong>&lt;1s WebSocket multi-CEX aggregation</strong>,
-            GnoVM-native <strong>Ed25519</strong> verification, bounded <strong>RingBuffer</strong> storage deposits,
-            and live <strong>GnoSwap CLMM TWAP</strong> cross-checks.
+            Institutional market data, OEV capital efficiency, and verifiable compute built natively
+            for GnoVM — combining <strong>8 multi-CEX venues</strong>, native{" "}
+            <strong>Ed25519</strong> verification, bounded <strong>RingBuffer</strong> deposits, and{" "}
+            <strong>GnoSwap CLMM TWAP</strong> protection.
           </p>
 
           <div className="hero-cta-row">
-            <RippleButton variant="primary" onClick={() => onNavigateTab("feeds")}>
-              <Activity size={15} />
-              Explore Live Markets
+            <RippleButton variant="primary" onClick={() => onNavigateTab("products")}>
+              <Boxes size={15} />
+              Explore Product Suite
               <ArrowRight size={14} />
             </RippleButton>
 
-            <RippleButton variant="secondary" onClick={() => onNavigateTab("pull")}>
-              <Zap size={15} color="var(--cyan)" />
-              Try Atomic Pull Vault
+            <RippleButton variant="secondary" onClick={() => onNavigateTab("feeds")}>
+              <Activity size={15} color="var(--cyan)" />
+              Explore Live Markets
             </RippleButton>
 
-            <a
-              href="https://github.com/JustinX2016/AstroOracle"
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
               className="btn"
+              onClick={() => onNavigateTab("pull")}
             >
-              GitHub <ExternalLink size={13} />
-            </a>
+              <Zap size={14} color="var(--amber)" /> Pull Vault
+            </button>
 
             <button
               type="button"
@@ -271,9 +310,9 @@ export function LandingHome({
             <Activity size={13} color="var(--cyan)" />
           </div>
           <div className="kpi-value">
-            <CountingNumber number={6} /> <span className="small muted">exchanges</span>
+            <CountingNumber number={8} /> <span className="small muted">exchanges</span>
           </div>
-          <div className="kpi-sub">&lt;1ms WS cache + REST failover</div>
+          <div className="kpi-sub">4s Vercel edge cache + &lt;1s WS relayer</div>
         </SpotlightCard>
 
         <SpotlightCard className="kpi-card" delay={0.06} glowColor="rgba(99,102,241,0.16)">
@@ -310,6 +349,178 @@ export function LandingHome({
         </SpotlightCard>
       </div>
 
+      {/* NEW Section 1: Modular Product Stack Showcase (RedStone + Chainlink style) */}
+      <section aria-labelledby="products-stack-heading">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="hero-eyebrow">Modular Oracle Platform</div>
+            <h2 id="products-stack-heading" className="section-title">
+              One Cryptographic Core. Every Oracle Delivery Model.
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => onNavigateTab("products")}
+          >
+            All 10 Products &amp; Roadmap <ArrowRight size={12} />
+          </button>
+        </div>
+
+        <div className="products-stack-grid">
+          {LIVE_PRODUCTS.map((product, idx) => (
+            <SpotlightCard
+              key={product.id}
+              className="card stack-product-card"
+              delay={0.04 + idx * 0.04}
+              glowColor={
+                product.status === "live"
+                  ? "rgba(16,185,129,0.15)"
+                  : "rgba(34,211,238,0.15)"
+              }
+            >
+              <div className="product-card-head">
+                <span className="small muted">{product.pillarLabel}</span>
+                <span
+                  className={
+                    product.status === "live"
+                      ? "badge status-pill-live"
+                      : "badge status-pill-beta"
+                  }
+                >
+                  {product.statusLabel}
+                </span>
+              </div>
+              <h3 style={{ margin: "6px 0 4px", fontSize: 16 }}>{product.name}</h3>
+              <div className="product-ref-tag mono">{product.benchmarkRef}</div>
+              <p className="small muted" style={{ margin: "8px 0 12px", flex: 1 }}>
+                {product.tagline}
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onNavigateTab(product.actionTab ?? "products")}
+              >
+                {product.actionLabel} <ArrowRight size={12} />
+              </button>
+            </SpotlightCard>
+          ))}
+        </div>
+
+        {/* Next-Gen Proposed Roadmap Strip */}
+        <div className="products-roadmap-strip">
+          <div className="row-gap" style={{ flexShrink: 0 }}>
+            <Sparkles size={14} color="var(--indigo)" />
+            <span className="small" style={{ fontWeight: 600 }}>
+              Proposed Expansion Suite
+            </span>
+          </div>
+          <div className="roadmap-chips-wrap">
+            {ROADMAP_PRODUCTS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="roadmap-chip"
+                onClick={() => onNavigateTab("products")}
+                title={`${item.name}: ${item.tagline}`}
+              >
+                <span className="roadmap-chip-name">{item.name}</span>
+                <span className="roadmap-chip-ref mono">{item.benchmarkRef.split("/")[0].trim()}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* NEW Section 2: Built for Every DeFi Vertical (Chainlink Use-Case Switcher) */}
+      <SpotlightCard className="card" delay={0.06} glowColor="rgba(34,211,238,0.14)">
+        <div className="section-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="hero-eyebrow">Built for Every DeFi Vertical</div>
+            <h2 className="section-title">How Gno.land Protocols Integrate AstroOracle</h2>
+          </div>
+          <AnimatedTabs
+            items={USE_CASE_TABS}
+            value={activeUseCaseId}
+            onChange={(id) => setActiveUseCaseId(id as (typeof DEFI_USE_CASES)[number]["id"])}
+            layoutId="home-usecase-glider"
+            variant="segmented"
+            ariaLabel="DeFi use cases"
+          />
+        </div>
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeUseCase.id}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="usecase-grid"
+          >
+            <div>
+              <h3 style={{ margin: "0 0 8px", fontSize: 18 }}>{activeUseCase.headline}</h3>
+              <p className="small muted" style={{ margin: "0 0 14px" }}>
+                {activeUseCase.description}
+              </p>
+
+              <div className="product-chips" style={{ marginBottom: 14 }}>
+                {activeUseCase.recommendedProducts.map((name) => (
+                  <span key={name} className="badge badge-info">
+                    {name}
+                  </span>
+                ))}
+              </div>
+
+              <div className="usecase-metrics-row">
+                {activeUseCase.metrics.map((m) => (
+                  <div key={m.label} className="stat-pill">
+                    <div className="stat-pill-label">{m.label}</div>
+                    <div className="stat-pill-val mono">{m.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="row-gap" style={{ marginTop: 14 }}>
+                <RippleButton
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onNavigateTab(activeUseCase.ctaTab)}
+                >
+                  {activeUseCase.ctaLabel} <ArrowRight size={13} />
+                </RippleButton>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onNavigateTab("products")}
+                >
+                  Compare All Models
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+                <span className="small muted mono">{activeUseCase.codeTitle}</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(activeUseCase.code);
+                    onNotify(ok ? "info" : "error", ok ? "Copied integration snippet" : "Copy failed");
+                  }}
+                >
+                  <Copy size={12} /> Copy
+                </button>
+              </div>
+              <pre className="code-block" style={{ margin: 0 }}>
+                {activeUseCase.code}
+              </pre>
+            </div>
+          </motion.div>
+        </AnimatePresence>
+      </SpotlightCard>
+
       {/* Product Highlights Bento Grid */}
       <section aria-labelledby="highlights-heading">
         <div className="section-head">
@@ -333,8 +544,8 @@ export function LandingHome({
             <p className="small muted" style={{ marginTop: 0, marginBottom: 12 }}>
               DeFi borrowers and liquidators attach fresh M-of-N Ed25519 observations directly inside
               their transaction (<code className="mono">UpdatePricePacked</code> +{" "}
-              <code className="mono">GetPriceStrict</code>), while the relayer only broadcasts on heartbeat
-              or price deviation triggers.
+              <code className="mono">GetPriceStrict</code>), while the Vercel Scheduled relayer keeps
+              baseline feeds fresh on heartbeat and deviation triggers.
             </p>
             <ArchitectureFlowDiagram />
           </SpotlightCard>
@@ -390,7 +601,8 @@ export function LandingHome({
               </div>
             </div>
             <p className="small muted" style={{ margin: 0 }}>
-              Drop-in TypeScript &amp; Go Pull-SDKs fetch validated quorum bundles and invoke{" "}
+              Drop-in TypeScript &amp; Go Pull-SDKs fetch validated quorum bundles from{" "}
+              <code className="mono">/api/pull</code> and invoke{" "}
               <code className="mono">executeWithPullViaAdena()</code> in 5 lines of code — plus a
               1-command validator kit (<code className="mono">onboard-validator.sh</code>) for 3-of-5 decentralization.
             </p>
@@ -417,7 +629,7 @@ export function LandingHome({
             <tbody>
               <tr>
                 <td><strong>Price Freshness Latency</strong></td>
-                <td className="mono" style={{ color: "#6ee7b7" }}>&lt; 1s WebSocket Pull</td>
+                <td className="mono" style={{ color: "#6ee7b7" }}>4s Edge Pull / &lt;1s WS</td>
                 <td className="muted">1–5 min heartbeat / block lag</td>
                 <td className="muted">Window lag (5–30 min)</td>
               </tr>
@@ -429,7 +641,7 @@ export function LandingHome({
               </tr>
               <tr>
                 <td><strong>Off-Chain + DEX Sanity Check</strong></td>
-                <td style={{ color: "#6ee7b7" }}>6 CEX Median + GnoSwap CLMM TWAP</td>
+                <td style={{ color: "#6ee7b7" }}>8 CEX Median + GnoSwap CLMM TWAP</td>
                 <td className="muted">CEX only</td>
                 <td className="muted">Vulnerable on thin pools</td>
               </tr>
@@ -444,6 +656,26 @@ export function LandingHome({
         </div>
       </SpotlightCard>
 
+      {/* Security & Verifiability Trust Strip */}
+      <div className="trust-strip">
+        <div className="trust-pill">
+          <ShieldCheck size={15} color="var(--emerald)" />
+          <span>4.14M+ Go Fuzz Runs (0 Crashes)</span>
+        </div>
+        <div className="trust-pill">
+          <CheckCircle2 size={15} color="var(--cyan)" />
+          <span>0 High / Critical npm Vulnerabilities</span>
+        </div>
+        <div className="trust-pill">
+          <Lock size={15} color="var(--indigo)" />
+          <span>2-Step Admin Handover + Guardian Pause</span>
+        </div>
+        <div className="trust-pill">
+          <Activity size={15} color="var(--amber)" />
+          <span>Live Pull-API + Prometheus Telemetry</span>
+        </div>
+      </div>
+
       {/* Live Verified Contracts Banner */}
       <div className="cta-footer-card">
         <div>
@@ -456,6 +688,14 @@ export function LandingHome({
           </div>
         </div>
         <div className="row-gap">
+          <a
+            href="/api/pull/v1/prices"
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-sm"
+          >
+            Live /api/pull <ExternalLink size={12} />
+          </a>
           <button
             type="button"
             className="btn btn-sm"

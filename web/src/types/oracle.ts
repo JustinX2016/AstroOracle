@@ -140,7 +140,7 @@ export interface AdenaAccount {
   status?: string;
 }
 
-export type ActiveTab = "home" | "feeds" | "pull" | "signers" | "governance" | "developers";
+export type ActiveTab = "home" | "products" | "feeds" | "pull" | "signers" | "governance" | "developers";
 
 export interface ToastMessage {
   id: number;

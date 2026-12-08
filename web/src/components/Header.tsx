@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  Boxes,
   Calculator,
   Compass,
   RefreshCw,
@@ -39,6 +40,7 @@ interface HeaderProps {
 
 const NAV_ITEMS = [
   { id: "home" as ActiveTab, label: "Overview", icon: <Compass size={13} /> },
+  { id: "products" as ActiveTab, label: "Products", icon: <Boxes size={13} /> },
   { id: "feeds" as ActiveTab, label: "Markets", icon: <TrendingUp size={13} /> },
   { id: "pull" as ActiveTab, label: "Pull Vault", icon: <Calculator size={13} /> },
   { id: "signers" as ActiveTab, label: "Signers", icon: <Activity size={13} /> },

@@ -160,13 +160,13 @@ h4,
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.16s ease, background 0.16s ease;
@@ -1174,9 +1174,269 @@ tbody tr.row-selected {
   font-size: 12px;
 }
 
+/* ---------- Modular Products & Use-Case Showcase ---------- */
+.code-block {
+  background: #060913;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #cbd5e1;
+  white-space: pre;
+  line-height: 1.58;
+  overflow-x: auto;
+}
+
+.stat-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stat-pill {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(6, 10, 21, 0.72);
+}
+
+.stat-pill-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+}
+
+.stat-pill-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.status-pill-live {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+
+.status-pill-beta {
+  background: rgba(34, 211, 238, 0.13);
+  border-color: rgba(34, 211, 238, 0.36);
+  color: #67e8f9;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+
+.status-pill-roadmap {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(129, 140, 248, 0.36);
+  color: #c7d2fe;
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+}
+
+.products-stack-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stack-product-card .spotlight-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.products-roadmap-strip {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: rgba(10, 15, 29, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.roadmap-chips-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.roadmap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(129, 140, 248, 0.25);
+  background: rgba(99, 102, 241, 0.08);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.roadmap-chip:hover {
+  border-color: rgba(129, 140, 248, 0.55);
+  background: rgba(99, 102, 241, 0.18);
+  transform: translateY(-1px);
+}
+
+.roadmap-chip-name {
+  font-weight: 600;
+}
+
+.roadmap-chip-ref {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.usecase-grid,
+.model-spotlight-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.usecase-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.model-steps-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.model-steps-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.step-num {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cyan);
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-top: 2px;
+}
+
+.model-right-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.product-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.product-card .spotlight-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.product-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.product-card-title {
+  margin: 8px 0 4px;
+  font-size: 18px;
+  font-family: var(--font-display);
+}
+
+.product-card-tagline {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.product-ref-tag {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #a5b4fc;
+}
+
+.product-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.product-spec-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(129, 140, 248, 0.25);
+  background: rgba(5, 8, 18, 0.72);
+}
+
+.product-card-actions {
+  margin-top: auto;
+  padding-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trust-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.trust-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: rgba(10, 15, 29, 0.72);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1080px) {
-  .kpi-grid {
+  .kpi-grid,
+  .products-stack-grid,
+  .trust-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ticker-strip {
@@ -1185,8 +1445,14 @@ tbody tr.row-selected {
   .grid-main,
   .grid-2,
   .grid-3,
-  .bento-grid {
+  .bento-grid,
+  .usecase-grid,
+  .model-spotlight-grid,
+  .product-card-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .roadmap-chips-wrap {
+    justify-content: flex-start;
   }
   .topbar-inner {
     flex-wrap: wrap;
@@ -1199,7 +1465,11 @@ tbody tr.row-selected {
 
 @media (max-width: 640px) {
   .kpi-grid,
-  .ticker-strip {
+  .ticker-strip,
+  .products-stack-grid,
+  .trust-strip,
+  .stat-grid-2,
+  .usecase-metrics-row {
     grid-template-columns: minmax(0, 1fr);
   }
   .hero-inner {
