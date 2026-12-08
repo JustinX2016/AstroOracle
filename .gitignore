@@ -28,6 +28,11 @@ gnohome/
 *.key
 *.pem
 *.seed
+*.seeds
+*.token
+*.pid
+offchain/scripts/*.local.env
+offchain/logs/
 
 # OS and IDE files
 .DS_Store

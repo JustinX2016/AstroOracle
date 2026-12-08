@@ -92,6 +92,7 @@ export async function GET(request: Request): Promise<Response> {
           realm_path: cfg.realmPath,
           threshold: cfg.threshold,
           allowed_signers: signers.length,
+          external_signer_urls: cfg.externalSignerUrls.length,
         },
         200,
         { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" }
@@ -108,6 +109,7 @@ export async function GET(request: Request): Promise<Response> {
           gno_rpc_url: cfg.gnoRpcUrl,
           threshold: cfg.threshold,
           allowed_signers: signers.map((s) => s.pubKeyHex),
+          external_signer_urls: cfg.externalSignerUrls.length,
         },
         200,
         { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" }

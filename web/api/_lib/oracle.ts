@@ -7,6 +7,7 @@ export const DEFAULT_FEEDS = ["ATOM/USD", "BTC/USD", "ETH/USD", "GNOT/USD", "USD
 export const DEFAULT_CACHE_TTL_SEC = 4;
 
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -21,6 +22,7 @@ export interface OracleEnvConfig {
   gnoRpcUrl: string;
   threshold: number;
   feeds: string[];
+  externalSignerUrls: string[];
 }
 
 export interface SignerKey {
@@ -107,12 +109,23 @@ export function getOracleEnvConfig(): OracleEnvConfig {
     )
   ).sort();
 
+  const rawExternal = (process.env.ASTRO_EXTERNAL_SIGNER_URLS || "").trim();
+  const externalSignerUrls = Array.from(
+    new Set(
+      rawExternal
+        .split(",")
+        .map((s) => s.trim().replace(/\/+$/, ""))
+        .filter((s) => /^https?:\/\//i.test(s))
+    )
+  );
+
   return {
     chainId,
     realmPath,
     gnoRpcUrl,
     threshold,
     feeds: feeds.length > 0 ? feeds : [...DEFAULT_FEEDS],
+    externalSignerUrls,
   };
 }
 
@@ -204,6 +217,45 @@ export function signObservation(
     pub_key_hex: signer.pubKeyHex,
     signature_hex: signatureHex,
   };
+}
+
+export function verifyObservationSignature(
+  chainID: string,
+  realmPath: string,
+  feedID: string,
+  decimals: number,
+  obs: SignedObservation
+): boolean {
+  if (
+    !obs ||
+    !Number.isSafeInteger(obs.price) ||
+    obs.price <= 0 ||
+    !Number.isSafeInteger(obs.timestamp) ||
+    obs.timestamp <= 0
+  ) {
+    return false;
+  }
+  const pubHex = normalizeHex(obs.pub_key_hex || "");
+  const sigHex = normalizeHex(obs.signature_hex || "");
+  if (!/^[0-9a-f]{64}$/.test(pubHex) || !/^[0-9a-f]{128}$/.test(sigHex)) {
+    return false;
+  }
+  try {
+    const payload = encodeSigningPayload(
+      chainID,
+      realmPath,
+      feedID,
+      obs.price,
+      decimals,
+      obs.timestamp
+    );
+    const digest = crypto.createHash("sha256").update(payload).digest();
+    const spki = Buffer.concat([SPKI_ED25519_PREFIX, Buffer.from(pubHex, "hex")]);
+    const pubKey = crypto.createPublicKey({ key: spki, format: "der", type: "spki" });
+    return crypto.verify(null, digest, pubKey, Buffer.from(sigHex, "hex"));
+  } catch {
+    return false;
+  }
 }
 
 export function packObservations(observations: SignedObservation[]): string {
@@ -479,6 +531,74 @@ async function writeRuntimeCacheSnapshot(snapshot: SignedPriceSnapshot): Promise
   }
 }
 
+function medianNumber(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (sorted.length === 0) return 0;
+  return sorted[Math.floor((sorted.length - 1) / 2)];
+}
+
+async function fetchExternalSignerObservations(
+  urls: string[],
+  chainId: string,
+  realmPath: string
+): Promise<Map<string, SignedObservation[]>> {
+  const byFeed = new Map<string, SignedObservation[]>();
+  if (urls.length === 0) return byFeed;
+
+  await Promise.allSettled(
+    urls.map(async (baseUrl) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1800);
+      try {
+        const resp = await fetch(`${baseUrl}/v1/prices`, {
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as {
+          chain_id?: string;
+          realm_path?: string;
+          feeds?: Array<{
+            feed_id?: string;
+            decimals?: number;
+            observations?: SignedObservation[];
+          }>;
+        };
+        if (data.chain_id && data.chain_id !== chainId) return;
+        if (data.realm_path && data.realm_path !== realmPath) return;
+        if (!Array.isArray(data.feeds)) return;
+
+        for (const f of data.feeds) {
+          const feedID = (f.feed_id || "").trim().toUpperCase();
+          if (!feedID || !Array.isArray(f.observations)) continue;
+          const decimals = typeof f.decimals === "number" ? f.decimals : DEFAULT_DECIMALS;
+
+          for (const rawObs of f.observations) {
+            if (!verifyObservationSignature(chainId, realmPath, feedID, decimals, rawObs)) {
+              continue;
+            }
+            const normalized: SignedObservation = {
+              price: rawObs.price,
+              timestamp: rawObs.timestamp,
+              pub_key_hex: normalizeHex(rawObs.pub_key_hex),
+              signature_hex: normalizeHex(rawObs.signature_hex),
+            };
+            const list = byFeed.get(feedID) || [];
+            list.push(normalized);
+            byFeed.set(feedID, list);
+          }
+        }
+      } catch {
+        // External signer timeout or offline error is non-fatal; 3-of-3 local quorum remains active
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  return byFeed;
+}
+
 export async function getSignedPriceSnapshot(options?: {
   bypassCache?: boolean;
 }): Promise<SignedPriceSnapshot> {
@@ -499,12 +619,15 @@ export async function getSignedPriceSnapshot(options?: {
     }
   }
 
-  const cexResults = await Promise.all(
-    cfg.feeds.map(async (feedID) => ({
-      feedID,
-      cex: await fetchFeedPriceFromCex(feedID),
-    }))
-  );
+  const [cexResults, externalByFeed] = await Promise.all([
+    Promise.all(
+      cfg.feeds.map(async (feedID) => ({
+        feedID,
+        cex: await fetchFeedPriceFromCex(feedID),
+      }))
+    ),
+    fetchExternalSignerObservations(cfg.externalSignerUrls, cfg.chainId, cfg.realmPath),
+  ]);
 
   const missingFeeds = cexResults.filter((item) => item.cex === null);
   let onChainFallbackMap: Map<string, OnChainFeedState> | null = null;
@@ -519,6 +642,7 @@ export async function getSignedPriceSnapshot(options?: {
 
   const bundles: PriceBundle[] = [];
   const sourcesUsed: Record<string, string[]> = {};
+  const allSignerPubs = new Set<string>(signers.map((s) => s.pubKeyHex));
 
   for (const { feedID, cex } of cexResults) {
     let medianPrice: number | null = cex?.price ?? null;
@@ -547,13 +671,30 @@ export async function getSignedPriceSnapshot(options?: {
         nowSec
       )
     );
+    const seenPubs = new Set(observations.map((o) => o.pub_key_hex));
+
+    const externalList = externalByFeed.get(feedID.toUpperCase()) || [];
+    for (const extObs of externalList) {
+      if (seenPubs.has(extObs.pub_key_hex)) continue;
+      if (Math.abs(extObs.timestamp - nowSec) > 20) continue;
+      const devBps = Math.round((Math.abs(extObs.price - medianPrice) * 10000) / medianPrice);
+      if (devBps > 250) continue;
+
+      observations.push(extObs);
+      seenPubs.add(extObs.pub_key_hex);
+      allSignerPubs.add(extObs.pub_key_hex);
+    }
+
+    observations.sort((a, b) => a.pub_key_hex.localeCompare(b.pub_key_hex));
+    const bundleMedianPrice = medianNumber(observations.map((o) => o.price));
+    const bundleMedianTs = medianNumber(observations.map((o) => o.timestamp));
     const packed = packObservations(observations);
 
     bundles.push({
       feed_id: feedID,
       decimals: DEFAULT_DECIMALS,
-      median_price: medianPrice,
-      median_timestamp: nowSec,
+      median_price: bundleMedianPrice,
+      median_timestamp: bundleMedianTs,
       signer_count: observations.length,
       threshold: cfg.threshold,
       quorum_met: observations.length >= cfg.threshold,
@@ -573,7 +714,7 @@ export async function getSignedPriceSnapshot(options?: {
     chain_id: cfg.chainId,
     realm_path: cfg.realmPath,
     threshold: cfg.threshold,
-    allowed_signers: signers.map((s) => s.pubKeyHex),
+    allowed_signers: Array.from(allSignerPubs).sort(),
     feeds: bundles,
     generated_at: nowSec,
     sources_used: sourcesUsed,

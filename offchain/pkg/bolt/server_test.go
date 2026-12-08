@@ -180,3 +180,38 @@ func TestBoltRFC6455WebSocketHandshakeAndTick(t *testing.T) {
 		t.Fatalf("unexpected WS frame: %+v", frame)
 	}
 }
+
+func TestBoltCompatAliasesAndHealth(t *testing.T) {
+	srv := newTestBoltServer(t)
+	_ = srv.TickOnce(context.Background())
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/health")
+	if err != nil {
+		t.Fatalf("GET /health err: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/health HTTP %d", resp.StatusCode)
+	}
+
+	respFiltered, err := http.Get(ts.URL + "/v1/ticks?feeds=BTC/USD")
+	if err != nil {
+		t.Fatalf("GET /v1/ticks?feeds=BTC/USD err: %v", err)
+	}
+	defer respFiltered.Body.Close()
+	if respFiltered.StatusCode != http.StatusOK {
+		t.Fatalf("/v1/ticks HTTP %d", respFiltered.StatusCode)
+	}
+	var payload struct {
+		Ticks []BoltTickFrame `json:"ticks"`
+	}
+	if err := json.NewDecoder(respFiltered.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode filtered ticks: %v", err)
+	}
+	if len(payload.Ticks) != 1 || payload.Ticks[0].FeedID != "BTC/USD" {
+		t.Fatalf("got filtered ticks %+v, want single BTC/USD", payload.Ticks)
+	}
+}

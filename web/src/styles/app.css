@@ -2703,6 +2703,269 @@ html.light .arch-inspector-bar {
   background: rgba(8, 71, 247, 0.06);
 }
 
+/* ---------- Product Detail: Switcher, Practical Use Cases & Live Playground ---------- */
+.product-switcher-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.product-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.product-switch-pill:hover {
+  border-color: rgba(59, 130, 246, 0.55);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.product-switch-pill.active {
+  background: var(--brand);
+  border-color: var(--brand-light);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(8, 71, 247, 0.28);
+}
+
+.product-switch-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.product-switch-dot.live {
+  background: var(--emerald);
+}
+
+.product-switch-dot.roadmap {
+  background: var(--brand-tint);
+}
+
+.product-switch-pill.active .product-switch-dot.live,
+.product-switch-pill.active .product-switch-dot.roadmap {
+  background: #ffffff;
+}
+
+.usecase-app-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.usecase-app-card .spotlight-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.usecase-app-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usecase-kv-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.usecase-kv-item {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.usecase-kv-item.solution {
+  border-color: rgba(8, 71, 247, 0.28);
+  background: rgba(8, 71, 247, 0.07);
+}
+
+.usecase-kv-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--brand-tint);
+  margin-bottom: 3px;
+}
+
+.usecase-flow-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usecase-flow-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.42;
+}
+
+.usecase-flow-list li > .mono {
+  color: var(--brand-light);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.playground-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 14px;
+}
+
+.playground-panel {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+}
+
+.playground-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+
+.playground-verdict.pass {
+  background: var(--emerald-soft);
+  border-color: rgba(16, 185, 129, 0.36);
+  color: var(--emerald);
+}
+
+.playground-verdict.fail {
+  background: var(--rose-soft);
+  border-color: rgba(239, 68, 68, 0.36);
+  color: var(--rose);
+}
+
+.playground-meter-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.playground-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.22s ease, background 0.2s ease;
+}
+
+.playground-meter-fill.ok {
+  background: var(--emerald);
+}
+
+.playground-meter-fill.err {
+  background: var(--rose);
+}
+
+.playground-json-pre {
+  font-size: 11px;
+  max-height: 250px;
+  overflow: auto;
+}
+
+.example-prereqs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.example-prereq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.example-output-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.example-output-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--emerald);
+  margin-bottom: 4px;
+}
+
+.example-output-pre {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+html.light .product-switch-pill {
+  background: #ffffff;
+  color: #334155;
+}
+
+html.light .usecase-kv-item.solution {
+  background: rgba(8, 71, 247, 0.05);
+}
+
+html.light .playground-verdict.pass {
+  color: #047857;
+}
+
+html.light .playground-verdict.fail {
+  color: #b91c1c;
+}
+
+html.light .example-output-box {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+html.light .example-output-label {
+  color: #047857;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .bolt-tape-grid,
@@ -2710,7 +2973,8 @@ html.light .arch-inspector-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .team-grid-4,
-  .roadmap-mini-grid {
+  .roadmap-mini-grid,
+  .usecase-app-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -2758,7 +3022,9 @@ html.light .arch-inspector-bar {
   .bento-grid,
   .usecase-grid,
   .model-spotlight-grid,
-  .product-card-grid {
+  .product-card-grid,
+  .usecase-app-grid,
+  .playground-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .roadmap-chips-wrap {

@@ -351,7 +351,7 @@ export function ProductsPage({
                       className="btn btn-sm"
                       onClick={() => onOpenProductDetail(product.id)}
                     >
-                      Details Page <ArrowRight size={11} />
+                      Use Cases &amp; Examples <ArrowRight size={11} />
                     </button>
                   </div>
 

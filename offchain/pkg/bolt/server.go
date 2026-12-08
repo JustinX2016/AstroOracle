@@ -285,6 +285,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/bolt/ticks/", s.handleSingleTick)
 	mux.HandleFunc("/v1/bolt/stream", s.handleSSE)
 	mux.HandleFunc("/v1/bolt/ws", s.handleWS)
+	// Vercel-compatible route aliases so external VITE_BOLT_URL works identically
+	mux.HandleFunc("/v1/ticks", s.handleAllTicks)
+	mux.HandleFunc("/v1/ticks/", s.handleSingleTick)
+	mux.HandleFunc("/v1/stream", s.handleSSE)
+	mux.HandleFunc("/v1/ws", s.handleWS)
 	return withCORS(mux)
 }
 
@@ -328,13 +333,31 @@ func (s *Server) handleAllTicks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	ticks := s.Snapshot()
+	if feedsQuery := strings.TrimSpace(r.URL.Query().Get("feeds")); feedsQuery != "" {
+		allowed := make(map[string]bool)
+		for _, item := range strings.Split(feedsQuery, ",") {
+			if norm := strings.ToUpper(strings.TrimSpace(item)); norm != "" {
+				allowed[norm] = true
+			}
+		}
+		if len(allowed) > 0 {
+			filtered := make([]BoltTickFrame, 0, len(ticks))
+			for _, tk := range ticks {
+				if allowed[strings.ToUpper(tk.FeedID)] {
+					filtered = append(filtered, tk)
+				}
+			}
+			ticks = filtered
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"chain_id":    s.cfg.ChainID,
 		"realm_path":  s.cfg.RealmPath,
 		"bolt_realm":  s.cfg.BoltRealm,
 		"interval_ms": s.cfg.Interval.Milliseconds(),
-		"ticks":       s.Snapshot(),
+		"ticks":       ticks,
 	})
 }
 
@@ -343,7 +366,11 @@ func (s *Server) handleSingleTick(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	feedID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/bolt/ticks/"), "/")
+	feedID := strings.TrimPrefix(r.URL.Path, "/v1/bolt/ticks/")
+	if feedID == r.URL.Path {
+		feedID = strings.TrimPrefix(r.URL.Path, "/v1/ticks/")
+	}
+	feedID = strings.Trim(feedID, "/")
 	if feedID == "" {
 		s.handleAllTicks(w, r)
 		return

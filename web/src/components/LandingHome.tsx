@@ -289,7 +289,7 @@ export function LandingHome({
                   className="btn btn-sm"
                   onClick={() => onOpenProductDetail(product.id)}
                 >
-                  Full Details
+                  Use Cases &amp; Examples
                 </button>
                 <button
                   type="button"

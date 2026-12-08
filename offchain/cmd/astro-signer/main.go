@@ -22,6 +22,7 @@ import (
 
 func main() {
 	keygen := flag.Bool("keygen", false, "Generate a new Ed25519 signer seed and public key")
+	seedFile := flag.String("seed-file", envOrDefault("ASTRO_SIGNER_SEED_FILE", ""), "Path to local file containing 32-byte hex Ed25519 seed")
 	seedHex := flag.String("seed", envOrDefault("ASTRO_SIGNER_SEED", ""), "32-byte hex Ed25519 seed")
 	chainID := flag.String("chain-id", envOrDefault("ASTRO_CHAIN_ID", "dev"), "Target Gno chain ID")
 	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", "gno.land/r/astrooracle/oracle"), "Target Oracle realm path")
@@ -52,10 +53,18 @@ func main() {
 		return
 	}
 
-	if *seedHex == "" {
-		log.Fatal("missing -seed (or ASTRO_SIGNER_SEED); run with -keygen to generate one")
+	resolvedSeed := strings.TrimSpace(*seedHex)
+	if strings.TrimSpace(*seedFile) != "" {
+		rawBytes, readErr := os.ReadFile(strings.TrimSpace(*seedFile))
+		if readErr != nil {
+			log.Fatalf("read seed file failed: %v", readErr)
+		}
+		resolvedSeed = extractFirstSeedToken(string(rawBytes))
 	}
-	seedBytes, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(*seedHex), "0x"))
+	if resolvedSeed == "" {
+		log.Fatal("missing -seed-file/-seed (or ASTRO_SIGNER_SEED_FILE/ASTRO_SIGNER_SEED); run with -keygen to generate one")
+	}
+	seedBytes, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(resolvedSeed), "0x"))
 	if err != nil || len(seedBytes) != ed25519.SeedSize {
 		log.Fatalf("invalid seed hex: must decode to %d bytes", ed25519.SeedSize)
 	}
@@ -139,6 +148,18 @@ func parseMockPrices(raw string) map[string]float64 {
 		}
 	}
 	return out
+}
+
+func extractFirstSeedToken(raw string) string {
+	clean := strings.TrimPrefix(raw, "\uFEFF")
+	for _, line := range strings.Split(clean, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		return line
+	}
+	return ""
 }
 
 func splitCSV(raw string) []string {

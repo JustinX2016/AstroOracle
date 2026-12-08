@@ -589,6 +589,10 @@ export function App() {
                   <ProductDetailView
                     productId={selectedProductId}
                     network={activeNetwork}
+                    onChainState={onChainState}
+                    bundles={bundles}
+                    boltState={boltState}
+                    porState={porState}
                     onSelectProduct={setSelectedProductId}
                     onNavigateTab={setActiveTab}
                     onNotify={notify}

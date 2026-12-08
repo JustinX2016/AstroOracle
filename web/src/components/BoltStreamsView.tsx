@@ -52,6 +52,20 @@ interface BoltStreamsViewProps {
 }
 
 const DEFAULT_FEEDS = ["BTC/USD", "ETH/USD", "GNOT/USD", "ATOM/USD", "USDC/USD"];
+
+function isExternalBoltBase(boltBase: string): boolean {
+  return /^https?:\/\//i.test(boltBase);
+}
+
+function deriveDefaultWsUrl(boltBase: string): string {
+  if (/^https:\/\//i.test(boltBase)) {
+    return `${boltBase.replace(/^https:\/\//i, "wss://")}/v1/bolt/ws`;
+  }
+  if (/^http:\/\//i.test(boltBase)) {
+    return `${boltBase.replace(/^http:\/\//i, "ws://")}/v1/bolt/ws`;
+  }
+  return "ws://127.0.0.1:8090/v1/bolt/ws";
+}
 const LEVERAGE_PRESETS = [
   { label: "1x", bps: 10000 },
   { label: "5x", bps: 50000 },
@@ -75,8 +89,19 @@ export function BoltStreamsView({
     network.boltRealm ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
 
-  const [transportMode, setTransportMode] = useState<"sse" | "ws">("sse");
-  const [wsEndpoint, setWsEndpoint] = useState<string>("ws://127.0.0.1:8090/v1/ws");
+  const [transportMode, setTransportMode] = useState<"sse" | "ws">(() =>
+    isExternalBoltBase(boltBase) ? "ws" : "sse"
+  );
+  const [wsEndpoint, setWsEndpoint] = useState<string>(() => deriveDefaultWsUrl(boltBase));
+  const lastBoltBaseRef = useRef<string>(boltBase);
+
+  useEffect(() => {
+    if (lastBoltBaseRef.current !== boltBase) {
+      lastBoltBaseRef.current = boltBase;
+      setWsEndpoint(deriveDefaultWsUrl(boltBase));
+      setTransportMode(isExternalBoltBase(boltBase) ? "ws" : "sse");
+    }
+  }, [boltBase]);
   const [paused, setPaused] = useState<boolean>(false);
   const [streamStatus, setStreamStatus] = useState<"connecting" | "streaming" | "reconnecting" | "paused">("connecting");
   const [ticksByFeed, setTicksByFeed] = useState<Record<string, BoltTickFrame>>({});
@@ -147,11 +172,19 @@ export function BoltStreamsView({
 
     let closed = false;
     let pollTimer: number | null = null;
+    let wsReconnectTimer: number | null = null;
     let es: EventSource | null = null;
     let ws: WebSocket | null = null;
 
     if (transportMode === "sse") {
       setStreamStatus("connecting");
+
+      const clearPollingFallback = () => {
+        if (pollTimer !== null) {
+          window.clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      };
 
       const startPollingFallback = () => {
         if (pollTimer !== null || closed) return;
@@ -164,10 +197,13 @@ export function BoltStreamsView({
         if (closed) return;
         es = new EventSource(`${boltBase}/v1/stream`);
         es.onopen = () => {
-          if (!closed) setStreamStatus("streaming");
+          if (closed) return;
+          clearPollingFallback();
+          setStreamStatus("streaming");
         };
         es.addEventListener("tick", (ev) => {
           if (closed) return;
+          clearPollingFallback();
           setStreamStatus("streaming");
           try {
             const frame = JSON.parse((ev as MessageEvent).data) as BoltTickFrame;
@@ -185,37 +221,49 @@ export function BoltStreamsView({
 
       connectSSE();
     } else {
-      setStreamStatus("connecting");
-      try {
-        ws = new WebSocket(wsEndpoint);
-        ws.onopen = () => {
-          if (!closed) setStreamStatus("streaming");
-        };
-        ws.onmessage = (ev) => {
-          if (closed) return;
-          setStreamStatus("streaming");
-          try {
-            const payload = JSON.parse(String(ev.data)) as
-              | BoltTickFrame
-              | { ticks?: BoltTickFrame[]; feed_id?: string };
-            if ("ticks" in payload && Array.isArray(payload.ticks)) {
-              payload.ticks.forEach((t) => applyIncomingTick(t));
-            } else if ("feed_id" in payload && payload.feed_id) {
-              applyIncomingTick(payload as BoltTickFrame);
+      const connectWS = () => {
+        if (closed) return;
+        setStreamStatus("connecting");
+        try {
+          ws = new WebSocket(wsEndpoint);
+          ws.onopen = () => {
+            if (!closed) setStreamStatus("streaming");
+          };
+          ws.onmessage = (ev) => {
+            if (closed) return;
+            setStreamStatus("streaming");
+            try {
+              const payload = JSON.parse(String(ev.data)) as
+                | BoltTickFrame
+                | { ticks?: BoltTickFrame[]; feed_id?: string };
+              if ("ticks" in payload && Array.isArray(payload.ticks)) {
+                payload.ticks.forEach((t) => applyIncomingTick(t));
+              } else if ("feed_id" in payload && payload.feed_id) {
+                applyIncomingTick(payload as BoltTickFrame);
+              }
+            } catch {
+              // ignore malformed ws frame
             }
-          } catch {
-            // ignore malformed ws frame
-          }
-        };
-        ws.onerror = () => {
+          };
+          ws.onerror = () => {
+            if (!closed) setStreamStatus("reconnecting");
+          };
+          ws.onclose = () => {
+            if (closed) return;
+            setStreamStatus("reconnecting");
+            if (wsReconnectTimer === null) {
+              wsReconnectTimer = window.setTimeout(() => {
+                wsReconnectTimer = null;
+                connectWS();
+              }, 3000);
+            }
+          };
+        } catch {
           if (!closed) setStreamStatus("reconnecting");
-        };
-        ws.onclose = () => {
-          if (!closed) setStreamStatus("reconnecting");
-        };
-      } catch {
-        setStreamStatus("reconnecting");
-      }
+        }
+      };
+
+      connectWS();
     }
 
     return () => {
@@ -223,6 +271,7 @@ export function BoltStreamsView({
       if (es) es.close();
       if (ws) ws.close();
       if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (wsReconnectTimer !== null) window.clearTimeout(wsReconnectTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boltBase, transportMode, wsEndpoint, paused]);
