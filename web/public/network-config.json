@@ -6,7 +6,7 @@
                          "explorerUrl":  "https://gnoscan.io",
                          "gnowebUrl":  "https://onyx.testnets.gno.land",
                          "label":  "Gno.land Onyx Testnet",
-                         "aggregatorUrl":  "http://127.0.0.1:8080",
+                         "aggregatorUrl":  "/api/pull",
                          "vaultRealm":  "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
                          "oracleRealm":  "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
                          "rpcUrl":  "https://rpc.onyx.testnets.gno.land:443",

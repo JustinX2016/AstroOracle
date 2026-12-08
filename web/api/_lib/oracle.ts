@@ -1,0 +1,585 @@
+import crypto from "node:crypto";
+import { getCache } from "@vercel/functions";
+
+export const DOMAIN_V1 = "ASTRO_ORACLE_V1";
+export const DEFAULT_DECIMALS = 8;
+export const DEFAULT_FEEDS = ["ATOM/USD", "BTC/USD", "ETH/USD", "GNOT/USD", "USDC/USD"];
+export const DEFAULT_CACHE_TTL_SEC = 4;
+
+const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+export interface OracleEnvConfig {
+  chainId: string;
+  realmPath: string;
+  gnoRpcUrl: string;
+  threshold: number;
+  feeds: string[];
+}
+
+export interface SignerKey {
+  pubKeyHex: string;
+  privateKey: crypto.KeyObject;
+}
+
+export interface SignedObservation {
+  price: number;
+  timestamp: number;
+  pub_key_hex: string;
+  signature_hex: string;
+}
+
+export interface PriceBundle {
+  feed_id: string;
+  decimals: number;
+  median_price: number;
+  median_timestamp: number;
+  signer_count: number;
+  threshold: number;
+  quorum_met: boolean;
+  observations: SignedObservation[];
+  packed_observations: string;
+}
+
+export interface OnChainFeedState {
+  feed_id: string;
+  decimals: number;
+  heartbeat_sec: number;
+  max_deviation_bps: number;
+  max_publish_age_sec: number;
+  max_future_skew_sec: number;
+  max_spread_sec: number;
+  paused: boolean;
+  has_price: boolean;
+  price: number;
+  timestamp: number;
+  block_height: number;
+  round_id: number;
+}
+
+export interface OnChainOracleState {
+  chain_id: string;
+  block_height: number;
+  block_time: number;
+  global_paused: boolean;
+  threshold: number;
+  signer_count: number;
+  feeds: OnChainFeedState[];
+}
+
+export interface SignedPriceSnapshot {
+  chain_id: string;
+  realm_path: string;
+  threshold: number;
+  allowed_signers: string[];
+  feeds: PriceBundle[];
+  generated_at: number;
+  sources_used: Record<string, string[]>;
+  cache_hit: boolean;
+}
+
+let ephemeralSnapshot: SignedPriceSnapshot | null = null;
+
+export function getOracleEnvConfig(): OracleEnvConfig {
+  const chainId = (process.env.ASTRO_CHAIN_ID || "onyx-1").trim();
+  const realmPath = (
+    process.env.ASTRO_REALM_PATH ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle"
+  ).trim();
+  const gnoRpcUrl = (process.env.ASTRO_GNO_RPC || "https://rpc.onyx.testnets.gno.land:443")
+    .trim()
+    .replace(/\/+$/, "");
+  const parsedThreshold = Number.parseInt((process.env.ASTRO_THRESHOLD || "3").trim(), 10);
+  const threshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0 ? parsedThreshold : 3;
+  const rawFeeds = (process.env.ASTRO_FEEDS || DEFAULT_FEEDS.join(",")).trim();
+  const feeds = Array.from(
+    new Set(
+      rawFeeds
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  ).sort();
+
+  return {
+    chainId,
+    realmPath,
+    gnoRpcUrl,
+    threshold,
+    feeds: feeds.length > 0 ? feeds : [...DEFAULT_FEEDS],
+  };
+}
+
+export function normalizeHex(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^0x/, "");
+}
+
+export function loadSignersFromEnv(): SignerKey[] {
+  const raw = (process.env.ASTRO_SIGNER_SEEDS_HEX || "").trim();
+  if (!raw) {
+    throw new ConfigError("ASTRO_SIGNER_SEEDS_HEX is not configured");
+  }
+
+  const byPub = new Map<string, SignerKey>();
+  const items = raw
+    .split(",")
+    .map((s) => normalizeHex(s))
+    .filter(Boolean);
+
+  for (const hex of items) {
+    if (!/^[0-9a-f]+$/.test(hex)) {
+      throw new ConfigError("ASTRO_SIGNER_SEEDS_HEX contains non-hex characters");
+    }
+    if (hex.length !== 64 && hex.length !== 128) {
+      throw new ConfigError(`Invalid signer seed/key hex length ${hex.length} (expected 64 or 128)`);
+    }
+    const seed = Buffer.from(hex.slice(0, 64), "hex");
+    const pkcs8 = Buffer.concat([PKCS8_ED25519_PREFIX, seed]);
+    const privateKey = crypto.createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" });
+    const spki = crypto.createPublicKey(privateKey).export({ format: "der", type: "spki" });
+    const pubKeyHex = Buffer.from(spki).subarray(-32).toString("hex").toLowerCase();
+    byPub.set(pubKeyHex, { pubKeyHex, privateKey });
+  }
+
+  if (byPub.size === 0) {
+    throw new ConfigError("No valid Ed25519 signer keys found in ASTRO_SIGNER_SEEDS_HEX");
+  }
+
+  return Array.from(byPub.values()).sort((a, b) => a.pubKeyHex.localeCompare(b.pubKeyHex));
+}
+
+function appendLenPrefixed(str: string): Buffer {
+  const strBuf = Buffer.from(str, "utf8");
+  if (strBuf.length > 0xffff) {
+    throw new Error(`String exceeds uint16 length prefix: ${strBuf.length}`);
+  }
+  const lenBuf = Buffer.allocUnsafe(2);
+  lenBuf.writeUInt16BE(strBuf.length, 0);
+  return Buffer.concat([lenBuf, strBuf]);
+}
+
+export function encodeSigningPayload(
+  chainID: string,
+  realmPath: string,
+  feedID: string,
+  price: number,
+  decimals: number,
+  timestamp: number
+): Buffer {
+  const domainBuf = Buffer.from(DOMAIN_V1, "ascii");
+  const chainPart = appendLenPrefixed(chainID);
+  const realmPart = appendLenPrefixed(realmPath);
+  const feedPart = appendLenPrefixed(feedID);
+  const tail = Buffer.allocUnsafe(17);
+  tail.writeBigUInt64BE(BigInt(price), 0);
+  tail.writeUInt8(decimals & 0xff, 8);
+  tail.writeBigInt64BE(BigInt(timestamp), 9);
+  return Buffer.concat([domainBuf, chainPart, realmPart, feedPart, tail]);
+}
+
+export function signObservation(
+  signer: SignerKey,
+  chainID: string,
+  realmPath: string,
+  feedID: string,
+  price: number,
+  decimals: number,
+  timestamp: number
+): SignedObservation {
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(timestamp) || timestamp <= 0) {
+    throw new Error(`Invalid price (${price}) or timestamp (${timestamp}) for ${feedID}`);
+  }
+  const payload = encodeSigningPayload(chainID, realmPath, feedID, price, decimals, timestamp);
+  const digest = crypto.createHash("sha256").update(payload).digest();
+  const signatureHex = crypto.sign(null, digest, signer.privateKey).toString("hex").toLowerCase();
+  return {
+    price,
+    timestamp,
+    pub_key_hex: signer.pubKeyHex,
+    signature_hex: signatureHex,
+  };
+}
+
+export function packObservations(observations: SignedObservation[]): string {
+  if (observations.length === 0) {
+    throw new Error("packObservations requires at least one observation");
+  }
+  return observations
+    .map((o) => `${o.price},${o.timestamp},${normalizeHex(o.pub_key_hex)},${normalizeHex(o.signature_hex)}`)
+    .join(";");
+}
+
+export function packBatch(bundles: Pick<PriceBundle, "feed_id" | "packed_observations">[]): string {
+  if (bundles.length === 0) {
+    throw new Error("packBatch requires at least one feed bundle");
+  }
+  return bundles.map((b) => `${b.feed_id}|${b.packed_observations}`).join("\n");
+}
+
+interface CexAdapter {
+  name: string;
+  buildUrl: (base: string, quote: string) => string | null;
+  parsePrice: (data: unknown) => number | null;
+}
+
+const CEX_ADAPTERS: CexAdapter[] = [
+  {
+    name: "coinbase",
+    buildUrl: (base, quote) => {
+      if (base === "USDC" && quote === "USD") return null;
+      return `https://api.exchange.coinbase.com/products/${base}-${quote}/ticker`;
+    },
+    parsePrice: (data) => {
+      const p = Number((data as { price?: string })?.price);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "kraken",
+    buildUrl: (base, quote) => {
+      const pairBase = base === "BTC" ? "XBT" : base;
+      return `https://api.kraken.com/0/public/Ticker?pair=${pairBase}${quote}`;
+    },
+    parsePrice: (data) => {
+      const d = data as { error?: unknown[]; result?: Record<string, { c?: string[] }> };
+      if (Array.isArray(d?.error) && d.error.length > 0) return null;
+      const first = d?.result ? Object.values(d.result)[0] : undefined;
+      const p = Number(first?.c?.[0]);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "binance_us",
+    buildUrl: (base, quote) => `https://api.binance.us/api/v3/ticker/price?symbol=${base}${quote}`,
+    parsePrice: (data) => {
+      const p = Number((data as { price?: string })?.price);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "bitstamp",
+    buildUrl: (base, quote) =>
+      `https://www.bitstamp.net/api/v2/ticker/${base.toLowerCase()}${quote.toLowerCase()}/`,
+    parsePrice: (data) => {
+      const p = Number((data as { last?: string })?.last);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "kucoin",
+    buildUrl: (base, quote) => {
+      const q = quote === "USD" ? "USDT" : quote;
+      return `https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=${base}-${q}`;
+    },
+    parsePrice: (data) => {
+      const d = data as { code?: string; data?: { price?: string } };
+      if (d?.code && d.code !== "200000") return null;
+      const p = Number(d?.data?.price);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "okx",
+    buildUrl: (base, quote) => {
+      const q = quote === "USD" ? "USDT" : quote;
+      return `https://www.okx.com/api/v5/market/ticker?instId=${base}-${q}`;
+    },
+    parsePrice: (data) => {
+      const d = data as { data?: Array<{ last?: string }> };
+      const p = Number(d?.data?.[0]?.last);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "binance",
+    buildUrl: (base, quote) => {
+      const q = quote === "USD" ? "USDT" : quote;
+      return `https://api.binance.com/api/v3/ticker/price?symbol=${base}${q}`;
+    },
+    parsePrice: (data) => {
+      const p = Number((data as { price?: string })?.price);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+  {
+    name: "bybit",
+    buildUrl: (base, quote) => {
+      const q = quote === "USD" ? "USDT" : quote;
+      return `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${base}${q}`;
+    },
+    parsePrice: (data) => {
+      const d = data as { result?: { list?: Array<{ lastPrice?: string }> } };
+      const p = Number(d?.result?.list?.[0]?.lastPrice);
+      return Number.isFinite(p) && p > 0 ? p : null;
+    },
+  },
+];
+
+function scaleToFixed1e8(val: number): number | null {
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const scaled = Math.round(val * 1e8);
+  if (!Number.isSafeInteger(scaled) || scaled <= 0) return null;
+  return scaled;
+}
+
+function medianSorted(sorted: number[]): number {
+  const n = sorted.length;
+  if (n % 2 === 1) {
+    return sorted[Math.floor(n / 2)];
+  }
+  const a = sorted[n / 2 - 1];
+  const b = sorted[n / 2];
+  return a + Math.floor((b - a) / 2);
+}
+
+export async function fetchFeedPriceFromCex(
+  feedID: string
+): Promise<{ price: number; sources: string[] } | null> {
+  const [rawBase, rawQuote] = feedID.toUpperCase().trim().split("/");
+  if (!rawBase || !rawQuote) return null;
+
+  const queries = CEX_ADAPTERS.map(async (adapter) => {
+    const url = adapter.buildUrl(rawBase, rawQuote);
+    if (!url) return null;
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          "User-Agent": "AstroOracle-PullAPI/1.0",
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!resp.ok) return null;
+      const json: unknown = await resp.json();
+      const rawPrice = adapter.parsePrice(json);
+      if (rawPrice === null) return null;
+      const fixed = scaleToFixed1e8(rawPrice);
+      if (fixed === null) return null;
+      return { source: adapter.name, price: fixed };
+    } catch {
+      return null;
+    }
+  });
+
+  const settled = await Promise.all(queries);
+  const valid = settled.filter((r): r is { source: string; price: number } => r !== null);
+  const minSources = feedID.toUpperCase() === "GNOT/USD" ? 1 : 2;
+  if (valid.length < minSources) {
+    return null;
+  }
+
+  valid.sort((a, b) => a.price - b.price);
+  const trimmed = valid.length >= 4 ? valid.slice(1, -1) : valid;
+  const prices = trimmed.map((x) => x.price);
+  const median = medianSorted(prices);
+
+  if (prices.length >= 2 && median > 0) {
+    const spread = prices[prices.length - 1] - prices[0];
+    const spreadBps = Math.floor((spread * 10000) / median);
+    if (spreadBps > 300) {
+      return null;
+    }
+  }
+
+  return {
+    price: median,
+    sources: trimmed.map((x) => x.source),
+  };
+}
+
+function parseQEvalString(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^\(("[\s\S]*")\s+string\)$/);
+  if (match) {
+    return JSON.parse(match[1]) as string;
+  }
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return JSON.parse(trimmed) as string;
+  }
+  return trimmed;
+}
+
+export async function fetchOnChainOracleState(
+  rpcUrl: string,
+  realmPath: string
+): Promise<OnChainOracleState> {
+  const dataStr = `${realmPath}.ExportStateJSON()`;
+  const payload = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "abci_query",
+    params: {
+      path: "vm/qeval",
+      data: Buffer.from(dataStr, "utf8").toString("base64"),
+    },
+  });
+
+  const resp = await fetch(`${rpcUrl.replace(/\/+$/, "")}/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: payload,
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!resp.ok) {
+    throw new Error(`Onyx RPC returned HTTP ${resp.status}`);
+  }
+  const rpcJson = (await resp.json()) as {
+    error?: { message?: string; data?: string };
+    result?: {
+      response?: {
+        ResponseBase?: { Error?: unknown; Data?: string | null; Log?: string };
+        Error?: unknown;
+        Data?: string | null;
+        Log?: string;
+      };
+    };
+  };
+  if (rpcJson.error) {
+    throw new Error(rpcJson.error.data || rpcJson.error.message || "RPC error");
+  }
+  const base = rpcJson.result?.response?.ResponseBase ?? rpcJson.result?.response;
+  if (!base || base.Error || !base.Data) {
+    throw new Error(base?.Log || "Empty ABCI ExportStateJSON response");
+  }
+  const rawText = Buffer.from(base.Data, "base64").toString("utf8");
+  const innerJson = parseQEvalString(rawText);
+  return JSON.parse(innerJson) as OnChainOracleState;
+}
+
+async function readRuntimeCacheSnapshot(): Promise<SignedPriceSnapshot | null> {
+  try {
+    const cache = getCache({ namespace: "astrooracle-pull-v1" });
+    const cached = (await cache.get("latest-snapshot")) as SignedPriceSnapshot | null;
+    if (cached && typeof cached.generated_at === "number") {
+      return cached;
+    }
+  } catch {
+    // Fallback to ephemeral in-process cache outside Vercel Runtime Cache
+  }
+  return ephemeralSnapshot;
+}
+
+async function writeRuntimeCacheSnapshot(snapshot: SignedPriceSnapshot): Promise<void> {
+  ephemeralSnapshot = snapshot;
+  try {
+    const cache = getCache({ namespace: "astrooracle-pull-v1" });
+    await cache.set("latest-snapshot", snapshot, {
+      ttl: DEFAULT_CACHE_TTL_SEC,
+      tags: ["pull-prices"],
+      name: "astrooracle-latest-snapshot",
+    });
+  } catch {
+    // Non-fatal outside Vercel runtime
+  }
+}
+
+export async function getSignedPriceSnapshot(options?: {
+  bypassCache?: boolean;
+}): Promise<SignedPriceSnapshot> {
+  const cfg = getOracleEnvConfig();
+  const signers = loadSignersFromEnv();
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (!options?.bypassCache) {
+    const cached = await readRuntimeCacheSnapshot();
+    if (
+      cached &&
+      cached.chain_id === cfg.chainId &&
+      cached.realm_path === cfg.realmPath &&
+      nowSec - cached.generated_at <= DEFAULT_CACHE_TTL_SEC &&
+      cached.feeds.length > 0
+    ) {
+      return { ...cached, cache_hit: true };
+    }
+  }
+
+  const cexResults = await Promise.all(
+    cfg.feeds.map(async (feedID) => ({
+      feedID,
+      cex: await fetchFeedPriceFromCex(feedID),
+    }))
+  );
+
+  const missingFeeds = cexResults.filter((item) => item.cex === null);
+  let onChainFallbackMap: Map<string, OnChainFeedState> | null = null;
+  if (missingFeeds.length > 0) {
+    try {
+      const state = await fetchOnChainOracleState(cfg.gnoRpcUrl, cfg.realmPath);
+      onChainFallbackMap = new Map(state.feeds.map((f) => [f.feed_id.toUpperCase(), f]));
+    } catch {
+      onChainFallbackMap = null;
+    }
+  }
+
+  const bundles: PriceBundle[] = [];
+  const sourcesUsed: Record<string, string[]> = {};
+
+  for (const { feedID, cex } of cexResults) {
+    let medianPrice: number | null = cex?.price ?? null;
+    let feedSources: string[] = cex?.sources ?? [];
+
+    if (medianPrice === null && onChainFallbackMap) {
+      const fallbackFeed = onChainFallbackMap.get(feedID.toUpperCase());
+      if (fallbackFeed && fallbackFeed.has_price && fallbackFeed.price > 0) {
+        medianPrice = fallbackFeed.price;
+        feedSources = ["onchain-fallback"];
+      }
+    }
+
+    if (medianPrice === null || medianPrice <= 0) {
+      continue;
+    }
+
+    const observations = signers.map((signer) =>
+      signObservation(
+        signer,
+        cfg.chainId,
+        cfg.realmPath,
+        feedID,
+        medianPrice,
+        DEFAULT_DECIMALS,
+        nowSec
+      )
+    );
+    const packed = packObservations(observations);
+
+    bundles.push({
+      feed_id: feedID,
+      decimals: DEFAULT_DECIMALS,
+      median_price: medianPrice,
+      median_timestamp: nowSec,
+      signer_count: observations.length,
+      threshold: cfg.threshold,
+      quorum_met: observations.length >= cfg.threshold,
+      observations,
+      packed_observations: packed,
+    });
+    sourcesUsed[feedID] = feedSources;
+  }
+
+  if (bundles.length === 0) {
+    throw new Error("Unable to fetch any feed price from CEXs or Onyx on-chain fallback");
+  }
+
+  bundles.sort((a, b) => a.feed_id.localeCompare(b.feed_id));
+
+  const snapshot: SignedPriceSnapshot = {
+    chain_id: cfg.chainId,
+    realm_path: cfg.realmPath,
+    threshold: cfg.threshold,
+    allowed_signers: signers.map((s) => s.pubKeyHex),
+    feeds: bundles,
+    generated_at: nowSec,
+    sources_used: sourcesUsed,
+    cache_hit: false,
+  };
+
+  await writeRuntimeCacheSnapshot(snapshot);
+  return snapshot;
+}

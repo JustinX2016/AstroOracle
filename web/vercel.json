@@ -1,11 +1,27 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/relayer.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "onyx-heartbeat-relayer": {
+      "schedule": "*/15 * * * *",
+      "function": "api/relayer"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/onyx-rpc/:path*",
       "destination": "https://rpc.onyx.testnets.gno.land/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/api/pull/:path*",
+      "destination": "/api/pull?route=:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

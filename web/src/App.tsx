@@ -54,7 +54,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     explorerUrl: "https://gnoscan.io",
     oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
     vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
-    aggregatorUrl: "http://127.0.0.1:8080",
+    aggregatorUrl: "/api/pull",
   },
   {
     id: "local",
@@ -71,7 +71,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v2";
+const STORAGE_KEY = "astrooracle_network_overrides_v3";
 
 export function App() {
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);

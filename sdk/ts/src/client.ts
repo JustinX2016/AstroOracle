@@ -16,7 +16,7 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
   vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
-  aggregatorUrl: "http://127.0.0.1:8080",
+  aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
 };
 
 const DEFAULT_MAX_AGE_SEC = 60;

@@ -6,15 +6,24 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck:api": "tsc -p tsconfig.api.json --noEmit"
+  },
+  "overrides": {
+    "zod": "^4.6.7"
   },
   "dependencies": {
+    "@gnolang/gno-js-client": "^4.0.0",
+    "@gnolang/tm2-js-client": "^4.0.0",
+    "@vercel/functions": "^3.12.2",
+    "@vercel/schedules": "^0.0.3",
     "lucide-react": "^0.469.0",
     "motion": "^15.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

@@ -90,10 +90,14 @@ go run ./cmd/astro-push \`
   -remote ${network.rpcUrl} \`
   -rounds 3 -eval-vault=true`;
 
+  const sdkAggregatorUrl = network.aggregatorUrl.startsWith("/")
+    ? `${typeof window !== "undefined" ? window.location.origin : "https://astro-oracle-six.vercel.app"}${network.aggregatorUrl}`
+    : network.aggregatorUrl;
+
   const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
 
 const oracle = AstroOracleClient.forOnyx({
-  aggregatorUrl: "${network.aggregatorUrl}",
+  aggregatorUrl: "${sdkAggregatorUrl}",
 });
 
 // 1-line atomic Pull + DeFi call via Adena Wallet
