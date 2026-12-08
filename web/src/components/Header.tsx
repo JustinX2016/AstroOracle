@@ -2,6 +2,7 @@ import {
   Activity,
   BookOpen,
   Calculator,
+  Compass,
   RefreshCw,
   Settings,
   Shield,
@@ -9,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { truncateMiddle } from "../lib/format";
+import { AnimatedTabs, SlidingNumber } from "./animate-ui";
 import type {
   ActiveTab,
   AdenaAccount,
@@ -35,12 +37,13 @@ interface HeaderProps {
   loading: boolean;
 }
 
-const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof TrendingUp }[] = [
-  { id: "feeds", label: "Markets", icon: TrendingUp },
-  { id: "pull", label: "Pull Vault", icon: Calculator },
-  { id: "signers", label: "Signers", icon: Activity },
-  { id: "governance", label: "Governance", icon: Shield },
-  { id: "developers", label: "Contracts & SDK", icon: BookOpen },
+const NAV_ITEMS = [
+  { id: "home" as ActiveTab, label: "Overview", icon: <Compass size={13} /> },
+  { id: "feeds" as ActiveTab, label: "Markets", icon: <TrendingUp size={13} /> },
+  { id: "pull" as ActiveTab, label: "Pull Vault", icon: <Calculator size={13} /> },
+  { id: "signers" as ActiveTab, label: "Signers", icon: <Activity size={13} /> },
+  { id: "governance" as ActiveTab, label: "Governance", icon: <Shield size={13} /> },
+  { id: "developers" as ActiveTab, label: "SDK", icon: <BookOpen size={13} /> },
 ];
 
 export function Header({
@@ -65,11 +68,17 @@ export function Header({
   const isGuardian = Boolean(
     account?.address && onChainState?.guardian && account.address === onChainState.guardian
   );
+  const blockHeight = chainStatus?.latestBlockHeight ?? onChainState?.block_height ?? 0;
 
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <div className="brand">
+        <button
+          type="button"
+          className="brand brand-btn"
+          onClick={() => onSelectTab("home")}
+          title="Back to AstroOracle Overview"
+        >
           <div className="brand-icon">
             <Shield size={17} />
           </div>
@@ -77,21 +86,16 @@ export function Header({
             <div className="brand-title">AstroOracle</div>
             <div className="brand-sub">Gno.land Pull + Push Feeds</div>
           </div>
-        </div>
+        </button>
 
-        <nav className="nav-center" aria-label="Primary sections">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`nav-pill ${activeTab === id ? "active" : ""}`}
-              onClick={() => onSelectTab(id)}
-            >
-              <Icon size={14} />
-              {label}
-            </button>
-          ))}
-        </nav>
+        <AnimatedTabs
+          items={NAV_ITEMS}
+          value={activeTab}
+          onChange={onSelectTab}
+          layoutId="header-nav-glider"
+          variant="nav"
+          ariaLabel="Primary sections"
+        />
 
         <div className="topbar-controls">
           <select
@@ -108,13 +112,15 @@ export function Header({
           </select>
 
           <span
-            className={`badge ${chainStatus ? "badge-ok" : "badge-warn"}`}
-            title={aggHealth ? `Pull-API active (${aggHealth.threshold}M)` : "Pull-API offline"}
+            className={`badge ${blockHeight > 0 ? "badge-ok" : "badge-warn"}`}
+            title={aggHealth ? `Pull-API active (${aggHealth.threshold}M)` : "Direct Onyx RPC mode"}
           >
-            <span className={chainStatus ? "live-dot" : "live-dot-off"} />
-            <span className="mono">
-              {chainStatus ? `#${chainStatus.latestBlockHeight.toLocaleString()}` : "Offline"}
-            </span>
+            <span className={blockHeight > 0 ? "live-dot" : "live-dot-off"} />
+            {blockHeight > 0 ? (
+              <SlidingNumber number={blockHeight} prefix="#" />
+            ) : (
+              <span className="mono">Offline</span>
+            )}
           </span>
 
           <button

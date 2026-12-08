@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Copy, Key, Lock, PlusCircle, Shield, ShieldAlert, UserCheck } from "lucide-react";
 import { buildGnokeyCallCommand } from "../lib/adena";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
+import { AnimatedTabs } from "./animate-ui";
 import type { AdenaAccount, NetworkConfig, OnChainState } from "../types/oracle";
 
 interface GovernancePanelProps {
@@ -94,28 +95,21 @@ export function GovernancePanel({
         </div>
       </div>
 
-      {/* Segmented Navigation */}
+      {/* Segmented Navigation with Animate UI glider */}
       <div style={{ marginBottom: 18 }}>
-        <div className="segmented" role="tablist" aria-label="Governance categories">
-          {[
-            { id: "feeds" as GovSection, label: "Feed Registry", icon: PlusCircle },
-            { id: "signers" as GovSection, label: "Signers & Quorum", icon: Key },
-            { id: "circuit" as GovSection, label: "Circuit Breaker", icon: ShieldAlert },
-            { id: "roles" as GovSection, label: "Admin / Guardian", icon: Shield },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={section === id}
-              className={`seg-btn ${section === id ? "active" : ""}`}
-              onClick={() => setSection(id)}
-            >
-              <Icon size={14} />
-              {label}
-            </button>
-          ))}
-        </div>
+        <AnimatedTabs
+          value={section}
+          onChange={setSection}
+          layoutId="gov-seg-glider"
+          variant="segmented"
+          ariaLabel="Governance categories"
+          items={[
+            { id: "feeds" as GovSection, label: "Feed Registry", icon: <PlusCircle size={14} /> },
+            { id: "signers" as GovSection, label: "Signers & Quorum", icon: <Key size={14} /> },
+            { id: "circuit" as GovSection, label: "Circuit Breaker", icon: <ShieldAlert size={14} /> },
+            { id: "roles" as GovSection, label: "Admin / Guardian", icon: <Shield size={14} /> },
+          ]}
+        />
       </div>
 
       {section === "feeds" && (

@@ -4,6 +4,7 @@ import {
   Copy,
   ExternalLink,
   Layers,
+  Search,
   ShieldAlert,
   TrendingUp,
   Zap,
@@ -19,6 +20,7 @@ import {
 import { fetchFeedHistory } from "../lib/gnoRpc";
 import { PriceChart } from "./PriceChart";
 import { TokenAvatar } from "./TokenAvatar";
+import { SlidingNumber, SpotlightCard } from "./animate-ui";
 import type {
   ActiveTab,
   AggregatorBundle,
@@ -37,6 +39,8 @@ interface FeedsDashboardProps {
   onChainError: string | null;
   bundles: AggregatorBundle[];
   metrics: ParsedMetrics | null;
+  selectedFeedId?: string;
+  onSelectFeed?: (feedId: string) => void;
   onPullUpdate: (feedId: string, packedObs: string) => Promise<void>;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenConfig: () => void;
@@ -50,17 +54,30 @@ export function FeedsDashboard({
   onChainError,
   bundles,
   metrics,
+  selectedFeedId: propSelectedFeedId,
+  onSelectFeed,
   onPullUpdate,
   onNavigateTab,
   onOpenConfig,
   onNotify,
 }: FeedsDashboardProps) {
   const feeds: OnChainFeed[] = onChainState?.feeds ?? [];
-  const [selectedFeedId, setSelectedFeedId] = useState<string>("GNOT/USD");
+  const [localSelectedFeed, setLocalSelectedFeed] = useState<string>(propSelectedFeedId || "GNOT/USD");
+  const [pairFilter, setPairFilter] = useState<string>("");
   const [historyRounds, setHistoryRounds] = useState<HistoryRound[]>([]);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
   const [pullBusyFeed, setPullBusyFeed] = useState<string | null>(null);
   const [showCli, setShowCli] = useState<boolean>(false);
+
+  const selectedFeedId = propSelectedFeedId || localSelectedFeed;
+  const setSelectedFeedId = (id: string) => {
+    setLocalSelectedFeed(id);
+    onSelectFeed?.(id);
+  };
+
+  const filteredFeeds = pairFilter.trim()
+    ? feeds.filter((f) => f.feed_id.toLowerCase().includes(pairFilter.trim().toLowerCase()))
+    : feeds;
 
   const bundleMap = new Map<string, AggregatorBundle>();
   for (const b of bundles) {
@@ -178,7 +195,7 @@ export function FeedsDashboard({
 
       {/* KPI Row */}
       <div className="kpi-grid">
-        <div className="kpi-card">
+        <SpotlightCard className="kpi-card" delay={0.02} glowColor="rgba(99,102,241,0.16)">
           <div className="kpi-label">
             <span>Active Feeds</span>
             <TrendingUp size={13} color="var(--indigo)" />
@@ -187,9 +204,9 @@ export function FeedsDashboard({
             {activeFeedsCount} <span className="small muted">/ {feeds.length || 5}</span>
           </div>
           <div className="kpi-sub">Multi-CEX trimmed median (1e8)</div>
-        </div>
+        </SpotlightCard>
 
-        <div className="kpi-card">
+        <SpotlightCard className="kpi-card" delay={0.05} glowColor="rgba(34,211,238,0.15)">
           <div className="kpi-label">
             <span>Ed25519 Quorum</span>
             <Layers size={13} color="var(--cyan)" />
@@ -198,21 +215,21 @@ export function FeedsDashboard({
             {onChainState ? `${onChainState.threshold} / ${onChainState.signer_count}` : "3 / 3"}
           </div>
           <div className="kpi-sub">Domain ASTRO_ORACLE_V1</div>
-        </div>
+        </SpotlightCard>
 
-        <div className="kpi-card">
+        <SpotlightCard className="kpi-card" delay={0.08} glowColor="rgba(16,185,129,0.15)">
           <div className="kpi-label">
             <span>Latest Block Height</span>
           </div>
           <div className="kpi-value mono tabular">
-            {latestBlock > 0 ? `#${latestBlock.toLocaleString()}` : "—"}
+            {latestBlock > 0 ? <SlidingNumber number={latestBlock} prefix="#" /> : "—"}
           </div>
           <div className="kpi-sub">
             Chain time {nowSec > 0 ? formatUnixTime(nowSec) : "—"}
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="kpi-card">
+        <SpotlightCard className="kpi-card" delay={0.11} glowColor="rgba(245,158,11,0.14)">
           <div className="kpi-label">
             <span>Off-Chain Pull-API</span>
           </div>
@@ -222,7 +239,7 @@ export function FeedsDashboard({
           <div className="kpi-sub">
             {metrics ? `${metrics.submissionsTotal} signed submissions` : "Reading directly from Onyx RPC"}
           </div>
-        </div>
+        </SpotlightCard>
       </div>
 
       {/* Main Split: Market Table + Price Inspector */}
@@ -231,9 +248,31 @@ export function FeedsDashboard({
         <div className="card" style={{ padding: "18px 0 8px" }}>
           <div className="card-header" style={{ padding: "0 20px" }}>
             <div className="card-title">On-Chain Price Feeds</div>
-            <span className="badge badge-info mono">
-              {feeds.length} pairs
-            </span>
+            <div className="row-gap">
+              <div style={{ position: "relative" }}>
+                <Search
+                  size={13}
+                  style={{
+                    position: "absolute",
+                    left: 9,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "var(--text-muted)",
+                    pointerEvents: "none",
+                  }}
+                />
+                <input
+                  className="input mono search-input"
+                  placeholder="Filter pair..."
+                  aria-label="Filter feeds"
+                  value={pairFilter}
+                  onChange={(e) => setPairFilter(e.target.value)}
+                />
+              </div>
+              <span className="badge badge-info mono">
+                {filteredFeeds.length} pairs
+              </span>
+            </div>
           </div>
 
           <div className="table-wrap">
@@ -249,14 +288,16 @@ export function FeedsDashboard({
                 </tr>
               </thead>
               <tbody>
-                {feeds.length === 0 ? (
+                {filteredFeeds.length === 0 ? (
                   <tr>
                     <td colSpan={bundles.length > 0 ? 6 : 5} style={{ textAlign: "center", padding: 32 }} className="muted">
-                      Waiting for on-chain feed registry on {network.chainId}...
+                      {feeds.length === 0
+                        ? `Waiting for on-chain feed registry on ${network.chainId}...`
+                        : `No feeds matching "${pairFilter}".`}
                     </td>
                   </tr>
                 ) : (
-                  feeds.map((feed) => {
+                  filteredFeeds.map((feed) => {
                     const isSelected = feed.feed_id === effectiveSelected;
                     const liveBundle = bundleMap.get(feed.feed_id);
                     const deltaBps =

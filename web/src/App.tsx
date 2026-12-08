@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { ConfigModal } from "./components/ConfigModal";
 import { DeveloperGuide } from "./components/DeveloperGuide";
 import { FeedsDashboard } from "./components/FeedsDashboard";
 import { GovernancePanel } from "./components/GovernancePanel";
 import { Header } from "./components/Header";
+import { LandingHome } from "./components/LandingHome";
 import { PullVaultPlayground } from "./components/PullVaultPlayground";
 import { SignersMonitor } from "./components/SignersMonitor";
 import { ToastStack } from "./components/Toast";
@@ -74,7 +76,8 @@ const STORAGE_KEY = "astrooracle_network_overrides_v2";
 export function App() {
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
   const [activeNetId, setActiveNetId] = useState<string>("onyx");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("feeds");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("home");
+  const [selectedFeedId, setSelectedFeedId] = useState<string>("GNOT/USD");
   const [configOpen, setConfigOpen] = useState(false);
 
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
@@ -287,95 +290,123 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
-      <Header
-        networks={networks}
-        activeNetwork={activeNetwork}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onSelectNetwork={(id) => void handleSelectNetwork(id)}
-        chainStatus={chainStatus}
-        onChainState={onChainState}
-        aggHealth={aggHealth}
-        account={account}
-        adenaInstalled={adenaInstalled}
-        onConnectWallet={() => void handleConnectWallet()}
-        onOpenConfig={() => setConfigOpen(true)}
-        onRefresh={() => void refreshAll()}
-        loading={loading}
-      />
-
-      <main className="container">
-        {activeTab === "feeds" && (
-          <FeedsDashboard
-            network={activeNetwork}
-            chainStatus={chainStatus}
-            onChainState={onChainState}
-            onChainError={onChainError}
-            bundles={bundles}
-            metrics={metrics}
-            onPullUpdate={handlePullUpdate}
-            onNavigateTab={setActiveTab}
-            onOpenConfig={() => setConfigOpen(true)}
-            onNotify={notify}
-          />
-        )}
-
-        {activeTab === "pull" && (
-          <PullVaultPlayground
-            network={activeNetwork}
-            bundles={bundles}
-            vaultState={vaultState}
-            onExecuteVaultPull={handleExecuteVaultPull}
-            onNotify={notify}
-          />
-        )}
-
-        {activeTab === "signers" && (
-          <SignersMonitor
-            onChainState={onChainState}
-            aggHealth={aggHealth}
-            bundles={bundles}
-            metrics={metrics}
-          />
-        )}
-
-        {activeTab === "governance" && (
-          <GovernancePanel
-            network={activeNetwork}
-            onChainState={onChainState}
-            account={account}
-            onCallOracle={(func, args, label) =>
-              handleCallRealm(activeNetwork.oracleRealm, func, args, label)
-            }
-            onNotify={notify}
-          />
-        )}
-
-        {activeTab === "developers" && (
-          <DeveloperGuide network={activeNetwork} onNotify={notify} />
-        )}
-      </main>
-
-      <footer className="app-footer">
-        AstroOracle · Apache-2.0 · Live on Gno.land Onyx Testnet (`onyx-1`) ·{" "}
-        <span className="mono">{activeNetwork.oracleRealm}</span>
-      </footer>
-
-      {configOpen && (
-        <ConfigModal
-          network={activeNetwork}
-          onSave={handleSaveNetworkConfig}
-          onReset={handleResetNetworkConfig}
-          onClose={() => setConfigOpen(false)}
+    <MotionConfig reducedMotion="user">
+      <div className="app-shell">
+        <Header
+          networks={networks}
+          activeNetwork={activeNetwork}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          onSelectNetwork={(id) => void handleSelectNetwork(id)}
+          chainStatus={chainStatus}
+          onChainState={onChainState}
+          aggHealth={aggHealth}
+          account={account}
+          adenaInstalled={adenaInstalled}
+          onConnectWallet={() => void handleConnectWallet()}
+          onOpenConfig={() => setConfigOpen(true)}
+          onRefresh={() => void refreshAll()}
+          loading={loading}
         />
-      )}
 
-      <ToastStack
-        toasts={toasts}
-        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
-      />
-    </div>
+        <main className="container">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {activeTab === "home" && (
+                <LandingHome
+                  network={activeNetwork}
+                  chainStatus={chainStatus}
+                  onChainState={onChainState}
+                  onNavigateTab={setActiveTab}
+                  onSelectFeedAndOpen={(fid) => {
+                    setSelectedFeedId(fid);
+                    setActiveTab("feeds");
+                  }}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "feeds" && (
+                <FeedsDashboard
+                  network={activeNetwork}
+                  chainStatus={chainStatus}
+                  onChainState={onChainState}
+                  onChainError={onChainError}
+                  bundles={bundles}
+                  metrics={metrics}
+                  selectedFeedId={selectedFeedId}
+                  onSelectFeed={setSelectedFeedId}
+                  onPullUpdate={handlePullUpdate}
+                  onNavigateTab={setActiveTab}
+                  onOpenConfig={() => setConfigOpen(true)}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "pull" && (
+                <PullVaultPlayground
+                  network={activeNetwork}
+                  bundles={bundles}
+                  vaultState={vaultState}
+                  onExecuteVaultPull={handleExecuteVaultPull}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "signers" && (
+                <SignersMonitor
+                  onChainState={onChainState}
+                  aggHealth={aggHealth}
+                  bundles={bundles}
+                  metrics={metrics}
+                />
+              )}
+
+              {activeTab === "governance" && (
+                <GovernancePanel
+                  network={activeNetwork}
+                  onChainState={onChainState}
+                  account={account}
+                  onCallOracle={(func, args, label) =>
+                    handleCallRealm(activeNetwork.oracleRealm, func, args, label)
+                  }
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === "developers" && (
+                <DeveloperGuide network={activeNetwork} onNotify={notify} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        <footer className="app-footer">
+          AstroOracle · Apache-2.0 · Live on Gno.land Onyx Testnet (`onyx-1`) ·{" "}
+          <span className="mono">{activeNetwork.oracleRealm}</span>
+        </footer>
+
+        {configOpen && (
+          <ConfigModal
+            network={activeNetwork}
+            onSave={handleSaveNetworkConfig}
+            onReset={handleResetNetworkConfig}
+            onClose={() => setConfigOpen(false)}
+          />
+        )}
+
+        <ToastStack
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </div>
+    </MotionConfig>
   );
 }
 export default App;

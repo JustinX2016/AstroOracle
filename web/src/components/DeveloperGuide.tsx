@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Code2, Copy, ExternalLink, Layers, Rocket, Terminal } from "lucide-react";
+import { Code2, Copy, ExternalLink, Layers, Package, Rocket, Terminal } from "lucide-react";
 import { copyToClipboard } from "../lib/format";
 import { qRender } from "../lib/gnoRpc";
+import { AnimatedTabs } from "./animate-ui";
 import type { NetworkConfig } from "../types/oracle";
 
 interface DeveloperGuideProps {
@@ -9,7 +10,7 @@ interface DeveloperGuideProps {
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
-type CodeTab = "gnolang" | "deploy" | "push";
+type CodeTab = "gnolang" | "sdk" | "deploy" | "push";
 
 const LIVE_CONTRACTS = [
   {
@@ -89,9 +90,26 @@ go run ./cmd/astro-push \`
   -remote ${network.rpcUrl} \`
   -rounds 3 -eval-vault=true`;
 
+  const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
+
+const oracle = AstroOracleClient.forOnyx({
+  aggregatorUrl: "${network.aggregatorUrl}",
+});
+
+// 1-line atomic Pull + DeFi call via Adena Wallet
+const { txHash } = await oracle.executeWithPullViaAdena({
+  caller: "g1youraddress...",
+  pkgPath: "${network.vaultRealm}",
+  func: "EvaluatePositionWithPull",
+  args: ["GNOT/USD", "10000000000", "6", "18000000000", "300"],
+  feedID: "GNOT/USD",
+});`;
+
   const activeCode =
     codeTab === "gnolang"
       ? consumerSnippet
+      : codeTab === "sdk"
+      ? sdkSnippet
       : codeTab === "deploy"
       ? deploySnippet
       : pushSnippet;
@@ -208,29 +226,18 @@ go run ./cmd/astro-push \`
           </div>
 
           <div style={{ marginBottom: 12 }}>
-            <div className="segmented">
-              <button
-                type="button"
-                className={`seg-btn ${codeTab === "gnolang" ? "active" : ""}`}
-                onClick={() => setCodeTab("gnolang")}
-              >
-                <Code2 size={13} /> Gnolang Consumer
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${codeTab === "deploy" ? "active" : ""}`}
-                onClick={() => setCodeTab("deploy")}
-              >
-                <Rocket size={13} /> Deploy Script
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${codeTab === "push" ? "active" : ""}`}
-                onClick={() => setCodeTab("push")}
-              >
-                <Terminal size={13} /> Live Pusher
-              </button>
-            </div>
+            <AnimatedTabs
+              value={codeTab}
+              onChange={setCodeTab}
+              layoutId="dev-code-glider"
+              variant="segmented"
+              items={[
+                { id: "gnolang" as CodeTab, label: "Gnolang", icon: <Code2 size={13} /> },
+                { id: "sdk" as CodeTab, label: "TS Pull-SDK", icon: <Package size={13} /> },
+                { id: "deploy" as CodeTab, label: "Deploy", icon: <Rocket size={13} /> },
+                { id: "push" as CodeTab, label: "Live Pusher", icon: <Terminal size={13} /> },
+              ]}
+            />
           </div>
 
           {codeTab === "deploy" && (
