@@ -4,6 +4,7 @@ import {
   Copy,
   ExternalLink,
   Layers,
+  RefreshCw,
   Search,
   ShieldAlert,
   TrendingUp,
@@ -44,6 +45,7 @@ interface FeedsDashboardProps {
   onPullUpdate: (feedId: string, packedObs: string) => Promise<void>;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenConfig: () => void;
+  onRefresh?: () => void;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
@@ -59,9 +61,34 @@ export function FeedsDashboard({
   onPullUpdate,
   onNavigateTab,
   onOpenConfig,
+  onRefresh,
   onNotify,
 }: FeedsDashboardProps) {
-  const feeds: OnChainFeed[] = onChainState?.feeds ?? [];
+  const onChainFeeds: OnChainFeed[] = onChainState?.feeds ?? [];
+  const usingPullFallback = onChainFeeds.length === 0 && bundles.length > 0;
+  const feeds: OnChainFeed[] = usingPullFallback
+    ? bundles.map((b) => ({
+        feed_id: b.feed_id,
+        decimals: b.decimals,
+        heartbeat_sec: 900,
+        max_deviation_bps: 100,
+        max_publish_age_sec: 300,
+        max_future_skew_sec: 60,
+        max_spread_sec: 60,
+        history_cap: 32,
+        history_count: 0,
+        paused: false,
+        has_price: b.median_price > 0,
+        price: b.median_price,
+        formatted_price: formatFixed(b.median_price, b.decimals),
+        timestamp: b.median_timestamp,
+        block_height: 0,
+        round_id: 0,
+        signer_count: b.signer_count,
+        has_twap: false,
+        twap: 0,
+      }))
+    : onChainFeeds;
   const [localSelectedFeed, setLocalSelectedFeed] = useState<string>(propSelectedFeedId || "GNOT/USD");
   const [pairFilter, setPairFilter] = useState<string>("");
   const [historyRounds, setHistoryRounds] = useState<HistoryRound[]>([]);
@@ -187,9 +214,16 @@ export function FeedsDashboard({
             <strong>RPC State Notice:</strong>{" "}
             <span className="mono small">{onChainError}</span>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onOpenConfig}>
-            Check Endpoints
-          </button>
+          <div className="row-gap">
+            {onRefresh && (
+              <button type="button" className="btn btn-sm" onClick={onRefresh}>
+                <RefreshCw size={12} /> Retry Sync
+              </button>
+            )}
+            <button type="button" className="btn btn-sm" onClick={onOpenConfig}>
+              Check Endpoints
+            </button>
+          </div>
         </div>
       )}
 
@@ -212,7 +246,11 @@ export function FeedsDashboard({
             <Layers size={13} color="var(--cyan)" />
           </div>
           <div className="kpi-value tabular">
-            {onChainState ? `${onChainState.threshold} / ${onChainState.signer_count}` : "3 / 3"}
+            {onChainState
+              ? `${onChainState.threshold} / ${onChainState.signer_count}`
+              : bundles.length > 0
+              ? `${bundles[0].threshold} / ${bundles[0].signer_count}`
+              : "3 / 4"}
           </div>
           <div className="kpi-sub">Domain ASTRO_ORACLE_V1</div>
         </SpotlightCard>
@@ -350,6 +388,8 @@ export function FeedsDashboard({
                         <td>
                           {feed.paused ? (
                             <span className="badge badge-err">Paused</span>
+                          ) : usingPullFallback ? (
+                            <span className="badge badge-info">Live Pull</span>
                           ) : feed.has_price ? (
                             <span className="badge badge-ok">Active</span>
                           ) : (

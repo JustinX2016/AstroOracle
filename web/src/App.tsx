@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { BecomeSignerPage } from "./components/BecomeSignerPage";
 import { BoltStreamsView } from "./components/BoltStreamsView";
@@ -112,6 +112,48 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
 
 const STORAGE_KEY = "astrooracle_network_overrides_v5";
 const THEME_STORAGE_KEY = "astrooracle_theme";
+const ONCHAIN_CACHE_KEY = "astrooracle_last_onchain_v1";
+
+interface CachedOnChainSnapshot {
+  netId: string;
+  realm: string;
+  savedAt: number;
+  state: OnChainState;
+}
+
+function readCachedOnChain(netId: string, realm: string): OnChainState | null {
+  try {
+    const raw = localStorage.getItem(ONCHAIN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedOnChainSnapshot;
+    if (
+      parsed &&
+      parsed.netId === netId &&
+      parsed.realm === realm &&
+      Date.now() - (parsed.savedAt || 0) < 24 * 3600 * 1000 &&
+      Array.isArray(parsed.state?.feeds)
+    ) {
+      return parsed.state;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedOnChain(netId: string, realm: string, state: OnChainState): void {
+  try {
+    const payload: CachedOnChainSnapshot = {
+      netId,
+      realm,
+      savedAt: Date.now(),
+      state,
+    };
+    localStorage.setItem(ONCHAIN_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 async function fetchBoltHealthSafe(boltUrl?: string): Promise<BoltHealth | null> {
   const base = (boltUrl || "/api/bolt").replace(/\/+$/, "");
@@ -140,8 +182,12 @@ export function App() {
   const [configOpen, setConfigOpen] = useState(false);
 
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
-  const [onChainState, setOnChainState] = useState<OnChainState | null>(null);
+  const [onChainState, setOnChainState] = useState<OnChainState | null>(() =>
+    readCachedOnChain("onyx", FALLBACK_NETWORKS[0].oracleRealm)
+  );
   const [onChainError, setOnChainError] = useState<string | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const activeNetKeyRef = useRef(`${activeNetId}:${FALLBACK_NETWORKS[0].oracleRealm}`);
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [boltState, setBoltState] = useState<BoltRealmState | null>(null);
   const [boltHealth, setBoltHealth] = useState<BoltHealth | null>(null);
@@ -226,7 +272,14 @@ export function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
     setLoading(true);
+    const netKey = `${activeNetwork.id}:${activeNetwork.oracleRealm}`;
+    if (activeNetKeyRef.current !== netKey) {
+      activeNetKeyRef.current = netKey;
+      setOnChainState(readCachedOnChain(activeNetwork.id, activeNetwork.oracleRealm));
+    }
     try {
       const [
         statusRes,
@@ -254,15 +307,21 @@ export function App() {
         fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
       ]);
 
-      setChainStatus(statusRes.status === "fulfilled" ? statusRes.value : null);
+      if (statusRes.status === "fulfilled") {
+        setChainStatus(statusRes.value);
+      }
 
       if (oracleRes.status === "fulfilled") {
         setOnChainState(oracleRes.value);
         setOnChainError(null);
+        writeCachedOnChain(activeNetwork.id, activeNetwork.oracleRealm, oracleRes.value);
       } else {
-        setOnChainState(null);
-        const msg = oracleRes.reason instanceof Error ? oracleRes.reason.message : String(oracleRes.reason);
-        setOnChainError(msg);
+        const rawMsg =
+          oracleRes.reason instanceof Error ? oracleRes.reason.message : String(oracleRes.reason);
+        const cleanMsg = /aborted|timeout/i.test(rawMsg)
+          ? "Onyx testnet RPC timed out — showing live Pull-API & last synced prices while retrying."
+          : rawMsg;
+        setOnChainError(cleanMsg);
       }
 
       setVaultState(vaultRes.status === "fulfilled" ? vaultRes.value : null);
@@ -275,6 +334,7 @@ export function App() {
       setBundles(pricesRes.status === "fulfilled" ? pricesRes.value.feeds : []);
       setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value : null);
     } finally {
+      refreshInFlightRef.current = false;
       setLoading(false);
     }
   }, [activeNetwork]);
@@ -283,7 +343,7 @@ export function App() {
     void refreshAll();
     const timer = window.setInterval(() => {
       void refreshAll();
-    }, 6000);
+    }, 10000);
     return () => window.clearInterval(timer);
   }, [refreshAll]);
 
@@ -614,6 +674,7 @@ export function App() {
                     onPullUpdate={handlePullUpdate}
                     onNavigateTab={setActiveTab}
                     onOpenConfig={() => setConfigOpen(true)}
+                    onRefresh={() => void refreshAll()}
                     onNotify={notify}
                   />
                 )}

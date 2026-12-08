@@ -1,4 +1,5 @@
-import { metric } from "@vercel/functions";
+import crypto from "node:crypto";
+import { getCache, metric } from "@vercel/functions";
 import {
   ConfigError,
   getOracleEnvConfig,
@@ -13,7 +14,44 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const ALLOWED_RPC_METHODS = new Set(["status", "health", "abci_query", "block"]);
+const CACHEABLE_RPC_METHODS = new Set(["status", "abci_query"]);
 const MAX_RPC_BODY_BYTES = 1 << 20;
+const RPC_FRESH_TTL_SEC = 5;
+const RPC_STALE_TTL_SEC = 21600; // 6 hours stale-if-error fallback
+
+interface CachedRpcEntry {
+  body: string;
+  storedAtMs: number;
+}
+
+const memRpcCache = new Map<string, CachedRpcEntry>();
+
+function storeMemRpcCache(key: string, body: string): void {
+  if (memRpcCache.size >= 64 && !memRpcCache.has(key)) {
+    const oldestKey = memRpcCache.keys().next().value;
+    if (oldestKey) memRpcCache.delete(oldestKey);
+  }
+  memRpcCache.set(key, { body, storedAtMs: Date.now() });
+}
+
+async function readRuntimeRpcCache(key: string): Promise<string | null> {
+  try {
+    const cache = getCache({ namespace: "astrooracle-rpc-v1" });
+    const val = (await cache.get(key)) as { body?: string } | null;
+    return typeof val?.body === "string" ? val.body : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeRuntimeRpcCache(key: string, body: string, ttl: number): Promise<void> {
+  try {
+    const cache = getCache({ namespace: "astrooracle-rpc-v1" });
+    await cache.set(key, { body }, { ttl });
+  } catch {
+    // Non-fatal outside Vercel runtime
+  }
+}
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -237,27 +275,122 @@ export async function POST(request: Request): Promise<Response> {
       return jsonResponse({ error: "disallowed json-rpc method" }, 403);
     }
 
-    const cfg = getOracleEnvConfig();
-    const upstream = await fetch(`${cfg.gnoRpcUrl}/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: rawBuf,
-      signal: AbortSignal.timeout(8000),
-    });
+    const isCacheable = CACHEABLE_RPC_METHODS.has(parsed.method);
+    const rpcCacheKey = isCacheable
+      ? crypto.createHash("sha256").update(rawBuf).digest("hex")
+      : "";
 
-    const respText = await upstream.text();
-    metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
-    return new Response(respText, {
-      status: upstream.status,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        ...CORS_HEADERS,
-      },
-    });
+    if (isCacheable) {
+      const memHit = memRpcCache.get(rpcCacheKey);
+      if (memHit && Date.now() - memHit.storedAtMs <= RPC_FRESH_TTL_SEC * 1000) {
+        metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+        return new Response(memHit.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Astro-Rpc-Cache": "hit",
+            ...CORS_HEADERS,
+          },
+        });
+      }
+      const edgeFresh = await readRuntimeRpcCache(`fresh:${rpcCacheKey}`);
+      if (edgeFresh) {
+        storeMemRpcCache(rpcCacheKey, edgeFresh);
+        metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+        return new Response(edgeFresh, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Astro-Rpc-Cache": "hit",
+            ...CORS_HEADERS,
+          },
+        });
+      }
+    }
+
+    const cfg = getOracleEnvConfig();
+    try {
+      const upstream = await fetch(`${cfg.gnoRpcUrl}/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: rawBuf,
+        signal: AbortSignal.timeout(8500),
+      });
+
+      const respText = await upstream.text();
+      let upstreamClean = upstream.ok;
+      if (upstreamClean && isCacheable) {
+        try {
+          const parsedResp = JSON.parse(respText) as { error?: unknown; result?: unknown };
+          upstreamClean = Boolean(parsedResp && !parsedResp.error && parsedResp.result !== undefined);
+        } catch {
+          upstreamClean = false;
+        }
+      }
+
+      if (upstreamClean && isCacheable) {
+        storeMemRpcCache(rpcCacheKey, respText);
+        await Promise.all([
+          writeRuntimeRpcCache(`fresh:${rpcCacheKey}`, respText, RPC_FRESH_TTL_SEC),
+          writeRuntimeRpcCache(`stale:${rpcCacheKey}`, respText, RPC_STALE_TTL_SEC),
+        ]);
+      }
+
+      if (!upstream.ok && upstream.status >= 500 && isCacheable) {
+        const staleFallback =
+          memRpcCache.get(rpcCacheKey)?.body ??
+          (await readRuntimeRpcCache(`stale:${rpcCacheKey}`));
+        if (staleFallback) {
+          metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+          return new Response(staleFallback, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Astro-Rpc-Cache": "stale",
+              ...CORS_HEADERS,
+            },
+          });
+        }
+      }
+
+      metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+      return new Response(respText, {
+        status: upstream.status,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Astro-Rpc-Cache": isCacheable ? "miss" : "bypass",
+          ...CORS_HEADERS,
+        },
+      });
+    } catch (upstreamErr) {
+      if (isCacheable) {
+        const staleFallback =
+          memRpcCache.get(rpcCacheKey)?.body ??
+          (await readRuntimeRpcCache(`stale:${rpcCacheKey}`));
+        if (staleFallback) {
+          metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+          return new Response(staleFallback, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Astro-Rpc-Cache": "stale",
+              ...CORS_HEADERS,
+            },
+          });
+        }
+      }
+      throw upstreamErr;
+    }
   } catch (err) {
     console.error("[pull-api] POST /v1/rpc error:", err);
     metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
-    const message = err instanceof Error ? err.message : "Upstream RPC proxy error";
+    const rawMsg = err instanceof Error ? err.message : "Onyx RPC upstream unavailable";
+    const isTimeout =
+      (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) ||
+      /timeout|aborted/i.test(rawMsg);
+    const message = isTimeout
+      ? "Onyx RPC upstream timed out — retrying automatically"
+      : rawMsg;
     return jsonResponse({ error: message }, 502);
   }
 }

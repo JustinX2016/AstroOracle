@@ -54,12 +54,13 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
       candidates.push(net.rpcUrl.replace(/\/+$/, ""));
     }
   } else {
-    // In production static hosting (Cloudflare Pages / Vercel), prefer direct HTTPS RPC first.
-    if (net.rpcUrl) {
-      candidates.push(net.rpcUrl.replace(/\/+$/, ""));
-    }
+    // In production static hosting, prefer edge-cached Pull-API /v1/rpc proxy first
+    // (shares 5s + stale-if-error cache across visitors and reduces Onyx RPC timeouts).
     if (aggUrl && !skipLocalAgg) {
       candidates.push(`${aggUrl}/v1/rpc`);
+    }
+    if (net.rpcUrl) {
+      candidates.push(net.rpcUrl.replace(/\/+$/, ""));
     }
     if (net.proxyRpcPath) {
       candidates.push(net.proxyRpcPath);
@@ -68,14 +69,37 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
   return Array.from(new Set(candidates));
 }
 
+function normalizeRpcError(err: unknown): Error {
+  if (err instanceof Error) {
+    const lower = `${err.name} ${err.message}`.toLowerCase();
+    if (
+      err.name === "AbortError" ||
+      err.name === "TimeoutError" ||
+      lower.includes("aborted") ||
+      lower.includes("timed out")
+    ) {
+      return new Error("Onyx testnet RPC timed out (upstream node temporarily unresponsive)");
+    }
+    return err;
+  }
+  const str = String(err);
+  if (/aborted|timeout/i.test(str)) {
+    return new Error("Onyx testnet RPC timed out (upstream node temporarily unresponsive)");
+  }
+  return new Error(str);
+}
+
 async function postJsonRpc<T>(net: NetworkConfig, method: string, params: Record<string, unknown>): Promise<T> {
   const payload = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
   const endpoints = buildEndpointCandidates(net);
-  let lastErr: unknown = new Error("No RPC endpoint configured");
+  let lastErr: Error = new Error("No RPC endpoint configured");
 
   for (const endpoint of endpoints) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
+    const timer = window.setTimeout(
+      () => controller.abort(new Error("RPC request timed out after 10s")),
+      10000
+    );
     try {
       const resp = await fetch(endpoint, {
         method: "POST",
@@ -84,7 +108,14 @@ async function postJsonRpc<T>(net: NetworkConfig, method: string, params: Record
         signal: controller.signal,
       });
       if (!resp.ok) {
-        throw new Error(`RPC HTTP ${resp.status} from ${endpoint}`);
+        let detail = `RPC HTTP ${resp.status} from ${endpoint}`;
+        try {
+          const errJson = (await resp.json()) as { error?: string };
+          if (errJson?.error) detail = errJson.error;
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(detail);
       }
       const data = (await resp.json()) as { result?: T; error?: { message?: string; data?: string } };
       if (data.error) {
@@ -95,12 +126,12 @@ async function postJsonRpc<T>(net: NetworkConfig, method: string, params: Record
       }
       return data.result;
     } catch (err) {
-      lastErr = err;
+      lastErr = normalizeRpcError(err);
     } finally {
       window.clearTimeout(timer);
     }
   }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  throw lastErr;
 }
 
 export async function fetchChainStatus(net: NetworkConfig): Promise<ChainStatus> {
