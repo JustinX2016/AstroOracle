@@ -3,6 +3,7 @@
 - **Project Name:** AstroOracle
 - **License:** Apache-2.0
 - **Repository:** https://github.com/JustinX2016/AstroOracle
+- **Live Web Dashboard (Vercel):** https://astro-oracle-six.vercel.app
 - **Live Onyx Deployment:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
 - **Category:** Infrastructure / DeFi Primitives / Oracles
 - **Target Network:** Gno.land (`gnoland-1` & Onyx Testnet `onyx-1`)

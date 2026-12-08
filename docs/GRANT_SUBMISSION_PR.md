@@ -5,6 +5,7 @@
 - **Project:** AstroOracle
 - **Applicant / Maintainer:** [`@JustinX2016`](https://github.com/JustinX2016)
 - **Repository (Apache-2.0):** https://github.com/JustinX2016/AstroOracle
+- **Live Web Dashboard (Vercel):** https://astro-oracle-six.vercel.app
 - **Live Onyx Oracle Realm:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
 - **Grant Ask:** **$18,000 USD** across 3 milestones (12 weeks)
 
@@ -21,6 +22,7 @@
 
 | Proof | Reference / Value |
 | :--- | :--- |
+| **Live Web Dashboard (Vercel)** | https://astro-oracle-six.vercel.app (reads live Onyx RPC + Adena Wallet) |
 | **Oracle Realm (`onyx-1`)** | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` (Height `1687290`, `33.55M` gas) |
 | **Demo Lending Vault (`onyx-1`)** | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault` (Height `1687291`, `7.49M` gas) |
 | **Core Packages (`onyx-1`)** | `p/.../astrooracle/{types, verifier, ringbuf}` (Heights `1687276`–`1687289`) |

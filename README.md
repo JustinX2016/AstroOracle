@@ -1,6 +1,7 @@
 # AstroOracle
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-indigo.svg)](LICENSE)
+[![Live Dashboard](https://img.shields.io/badge/Live%20Dashboard-Vercel-000000?logo=vercel)](https://astro-oracle-six.vercel.app)
 [![Gno.land Onyx Testnet](https://img.shields.io/badge/Onyx%20Testnet-Live-10b981.svg)](https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle)
 [![Security Audit](https://img.shields.io/badge/Security-Audit%20%26%20Fuzz%20Verified-22d3ee.svg)](docs/AUDIT_REPORT.md)
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJustinX2016%2FAstroOracle&root-directory=web&project-name=astro-oracle-web)
@@ -95,6 +96,7 @@ AstroOracle/
 
 ## Live on Gno.land Onyx Testnet (`onyx-1`)
 
+- **Live Web Dashboard (Vercel):** https://astro-oracle-six.vercel.app
 - **Oracle Realm:** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle`
 - **Demo Vault Realm:** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault`
 - **GnoWeb Live View:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
