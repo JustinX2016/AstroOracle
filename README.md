@@ -1,5 +1,10 @@
 # AstroOracle
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-indigo.svg)](LICENSE)
+[![Gno.land Onyx Testnet](https://img.shields.io/badge/Onyx%20Testnet-Live-10b981.svg)](https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle)
+[![Security Audit](https://img.shields.io/badge/Security-Audit%20%26%20Fuzz%20Verified-22d3ee.svg)](docs/AUDIT_REPORT.md)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FJustinX2016%2FAstroOracle&root-directory=web&project-name=astro-oracle-web)
+
 **AstroOracle** is an open-source, M-of-N Ed25519 Pull + Push Hybrid Oracle built natively for **Gno.land** (`gnoland-1`).
 
 It combines gas-efficient **Pull-Oracle** cryptographic verification in GnoVM (`crypto/ed25519` + `crypto/sha256`), bounded storage deposits via fixed-capacity **Ring Buffers**, **GnoSwap TWAP** sanity checking, and a zero-CGO Go off-chain stack (multi-CEX trimmed-median fetcher, stateless Ed25519 signers, HTTP Pull-API aggregator with Prometheus `/metrics`, and Push-Heartbeat + Deviation relayer with RPC failover).
@@ -46,11 +51,14 @@ AstroOracle/
 ├── LICENSE                          # Apache-2.0
 ├── docs/
 │   ├── ARCHITECTURE.md              # Protocol spec, threat model, gas & storage deposit notes
+│   ├── AUDIT_REPORT.md              # Security & vulnerability audit report (>4.14M fuzz runs)
 │   ├── GNOSWAP_TWAP.md              # GnoSwap CLMM OracleConsult TWAP cross-check guide
-│   ├── GRANT_PROPOSAL.md            # Ready-to-submit gnolang/grants proposal
+│   ├── GRANT_PROPOSAL.md            # Technical grant specification for gnolang/grants
+│   ├── GRANT_SUBMISSION_PR.md       # Copy-paste PR template for gnolang/grants application
 │   ├── ONYX_DEPLOYMENT.md           # Onyx Testnet (onyx-1) deployment & operations guide
 │   ├── PRODUCTION_DEPLOY.md         # Cloudflare Pages/Vercel + 24/7 VPS Caddy/Prometheus guide
-│   └── SECURITY_GOVERNANCE.md       # Threat model, 2-step Admin handover & fuzz audit checklist
+│   ├── SECURITY_GOVERNANCE.md       # Threat model, 2-step Admin handover & fuzz audit checklist
+│   └── VALIDATOR_ONBOARDING.md      # Community validator 3-of-5 decentralization onboarding kit
 ├── scripts/
 │   ├── deploy-onyx.ps1              # Namespace rewriter, Onyx addpkg deployer & bootstrapper
 │   └── run-local.ps1                # One-command launcher for local devnet or Onyx off-chain stack

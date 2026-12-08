@@ -2,8 +2,10 @@
 
 - **Project Name:** AstroOracle
 - **License:** Apache-2.0
+- **Repository:** https://github.com/JustinX2016/AstroOracle
+- **Live Onyx Deployment:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
 - **Category:** Infrastructure / DeFi Primitives / Oracles
-- **Target Network:** Gno.land (`gnoland-1` & public testnets)
+- **Target Network:** Gno.land (`gnoland-1` & Onyx Testnet `onyx-1`)
 
 ---
 
@@ -68,8 +70,10 @@ Following the launch of `gnoland-1`, foundational spot liquidity (GnoSwap), wall
 - **Requested Funding:** **$6,000** (Off-chain Services + Failover Relayer + Docker/Monitoring)
 
 ### Milestone 3 — Public Testnet Deployment, Gas Benchmarks & Ecosystem Integration (Weeks 9–12)
-- **Live Early Proof on Onyx Testnet (`onyx-1`):**
-  - Core packages (`types`, `verifier`, `ringbuf`) and realms (`gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` and `demo_vault`) are already deployed live on `onyx-1` (blocks `1687276`–`1687291`), bootstrapped with a 3-of-3 Ed25519 quorum and 5 USD feeds (`GNOT/USD`, `BTC/USD`, `ETH/USD`, `USDC/USD`, `ATOM/USD`), and verified across multi-round live CEX batches (`~145M` gas per 5-feed × 3-signer batch, `158 bytes` steady-state storage delta) plus atomic `demo_vault.EvaluatePositionWithPull` execution (`30,995,289` gas, `76 bytes` delta).
+- **Completed Early Live Proof on Onyx Testnet (`onyx-1`) & Phase B–E Readiness:**
+  - **Onyx Testnet Contracts:** Core packages (`types`, `verifier`, `ringbuf`) and realms (`gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` and `demo_vault`) deployed at blocks `1687276`–`1687291`, bootstrapped with 3-of-3 Ed25519 signers and 5 live CEX feeds (`GNOT/USD`, `BTC/USD`, `ETH/USD`, `USDC/USD`, `ATOM/USD`).
+  - **Verified Live Transactions:** 3 multi-round `astro-push` batches (`144.9M`–`145.8M` gas, `158 B` steady-state storage delta), live `astro-relayer -gas-fee auto` batch (`TX /Q+doEWHw4n3cges2/DKQUxrCQMhhcITnQuIbnWqXi8=` at block `1701188`, auto-scaled `0.365 GNOT` fee vs `1.0 GNOT`), and atomic `demo_vault.EvaluatePositionWithPull` (`30,995,289` gas, `76 B` delta, `TX SpHad8zLv1HgPGVF6Fo1F6xOSnTWgFj7r1vHQ997lNg=`).
+  - **Ecosystem & Security Tooling Completed:** Zero-dependency TypeScript Pull-SDK (`@astrooracle/sdk`) + Go Pull-SDK, native GnoSwap CLMM `OracleConsult` TWAP adapter (`p/astrooracle/gnoswap_twap`), `<1s` RFC 6455 WebSocket CEX streamer, Two-Step Admin Handover (`ProposeAdmin` -> `AcceptAdmin`), >4.14M Go fuzz executions, `0` npm vulnerabilities (`docs/AUDIT_REPORT.md`), and `3-of-5` Validator Onboarding Kit (`docs/VALIDATOR_ONBOARDING.md`).
 - **Deliverables:**
   - Live deployment of `r/astrooracle/oracle` and `r/astrooracle/demo_vault` on public Gno.land testnet (`GNOT/USD`, `BTC/USD`, `ETH/USD`, `USDC/USD`, `ATOM/USD`).
   - 3–5 independent signer nodes (inviting community validators) running continuously with public Grafana/Prometheus status endpoints.
