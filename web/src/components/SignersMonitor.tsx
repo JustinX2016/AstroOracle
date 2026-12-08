@@ -23,8 +23,21 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
     }
   }
 
+  const usingPullFallback = onChainSigners.length === 0 && activeBundleSigners.size > 0;
+  const displaySigners =
+    onChainSigners.length > 0
+      ? onChainSigners
+      : Array.from(activeBundleSigners)
+          .sort()
+          .map((pub, idx) => ({
+            pub_key_hex: pub,
+            label: pub.startsWith("b71595b6") ? "AstroTeam" : `Live Signer #${idx + 1}`,
+            active: true,
+          }));
+
   const threshold = onChainState?.threshold ?? aggHealth?.threshold ?? 3;
-  const totalSigners = onChainState?.signer_count ?? aggHealth?.allowed_signers ?? 0;
+  const totalSigners =
+    onChainState?.signer_count ?? (displaySigners.length || aggHealth?.allowed_signers || 0);
   const pct = totalSigners > 0 ? Math.min(100, Math.round((threshold / totalSigners) * 100)) : 0;
 
   return (
@@ -106,15 +119,18 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
             <Key size={16} color="var(--cyan)" />
             Authorized Validator Nodes
           </div>
+          {usingPullFallback && (
+            <span className="badge badge-info mono">Live Pull Fallback (RPC Syncing)</span>
+          )}
         </div>
 
-        {onChainSigners.length === 0 ? (
+        {displaySigners.length === 0 ? (
           <div className="chart-empty" style={{ padding: 28 }}>
-            <div className="chart-empty-title">No signers registered on this realm yet</div>
+            <div className="chart-empty-title">Syncing signers from Onyx RPC &amp; Pull-API...</div>
           </div>
         ) : (
           <div className="grid-3">
-            {onChainSigners.map((s) => {
+            {displaySigners.map((s) => {
               const live = activeBundleSigners.has(s.pub_key_hex.toLowerCase());
               return (
                 <div key={s.pub_key_hex} className="node-card">
@@ -124,7 +140,11 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                       <strong className="mono">{s.label || "signer"}</strong>
                     </div>
                     <span className={`badge ${s.active ? "badge-ok" : "badge-err"}`}>
-                      {s.active ? "ON-CHAIN ACTIVE" : "REVOKED"}
+                      {usingPullFallback
+                        ? "PULL LIVE"
+                        : s.active
+                        ? "ON-CHAIN ACTIVE"
+                        : "REVOKED"}
                     </span>
                   </div>
 
@@ -161,7 +181,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
         <MofNEd25519Explainer
           threshold={threshold}
           totalSigners={totalSigners || 4}
-          signerLabels={onChainSigners.map((s) => s.label || truncateMiddle(s.pub_key_hex, 6, 4))}
+          signerLabels={displaySigners.map((s) => s.label || truncateMiddle(s.pub_key_hex, 6, 4))}
           onNavigateTab={onNavigateTab}
         />
       </div>
