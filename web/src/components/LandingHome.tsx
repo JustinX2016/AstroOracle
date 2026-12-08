@@ -26,6 +26,7 @@ import { CORE_DEVELOPERS, FOUNDER_PROFILE } from "../data/team";
 import { copyToClipboard, formatFixed } from "../lib/format";
 import { TokenAvatar } from "./TokenAvatar";
 import { HybridArchitectureDiagram } from "./HybridArchitectureDiagram";
+import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
 import {
   AnimatedTabs,
   CountingNumber,
@@ -450,6 +451,15 @@ export function LandingHome({
               onNavigateTab={onNavigateTab}
             />
           </SpotlightCard>
+
+          <div className="bento-wide">
+            <MofNEd25519Explainer
+              threshold={onChainState?.threshold ?? 3}
+              totalSigners={onChainState?.signer_count ?? 4}
+              signerLabels={onChainState?.signers?.map((s) => s.label || "signer")}
+              onNavigateTab={onNavigateTab}
+            />
+          </div>
 
           <SpotlightCard className="card" delay={0.08} glowColor="rgba(16,185,129,0.16)">
             <div className="card-header">

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Activity, ChevronDown, Copy, Key, ShieldCheck, UserPlus } from "lucide-react";
 import { copyToClipboard, formatFixed, truncateMiddle } from "../lib/format";
+import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
 import type { ActiveTab, AggregatorBundle, AggregatorHealth, OnChainState, ParsedMetrics } from "../types/oracle";
 
 interface SignersMonitorProps {
@@ -153,6 +154,16 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
             })}
           </div>
         )}
+      </div>
+
+      {/* M-of-N Ed25519 Quorum Explainer & Interactive Attack Simulator */}
+      <div style={{ marginBottom: 18 }}>
+        <MofNEd25519Explainer
+          threshold={threshold}
+          totalSigners={totalSigners || 4}
+          signerLabels={onChainSigners.map((s) => s.label || truncateMiddle(s.pub_key_hex, 6, 4))}
+          onNavigateTab={onNavigateTab}
+        />
       </div>
 
       {/* Aggregator Feed Metrics + Raw Prometheus Disclosure */}

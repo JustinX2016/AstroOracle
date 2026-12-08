@@ -13,6 +13,7 @@ import {
 import { buildGnokeyCallCommand } from "../lib/adena";
 import { copyToClipboard, formatAge, truncateMiddle } from "../lib/format";
 import { SpotlightCard } from "./animate-ui";
+import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
 import type { AdenaAccount, NetworkConfig, OnChainState, RegistryRealmState } from "../types/oracle";
 
 interface BecomeSignerPageProps {
@@ -150,6 +151,13 @@ export function BecomeSignerPage({
         </div>
         <span className="badge status-pill-live">APPLICATIONS OPEN</span>
       </div>
+
+      <MofNEd25519Explainer
+        compact
+        threshold={onChainState?.threshold ?? 3}
+        totalSigners={onChainState?.signer_count ?? 4}
+        signerLabels={onChainState?.signers?.map((s) => s.label || "signer")}
+      />
 
       {/* Requirement Cards */}
       <div className="grid-3">
