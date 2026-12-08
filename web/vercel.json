@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/onyx-rpc/:path*",
+      "destination": "https://rpc.onyx.testnets.gno.land/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

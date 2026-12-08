@@ -1,0 +1,17 @@
+{$ASTRO_API_DOMAIN:localhost} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	handle /relayer/health {
+		rewrite * /health
+		reverse_proxy relayer:9091
+	}
+
+	handle {
+		reverse_proxy aggregator:8080
+	}
+}

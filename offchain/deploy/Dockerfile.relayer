@@ -1,0 +1,14 @@
+FROM golang:1.25-alpine AS builder
+WORKDIR /src
+COPY go.mod ./
+COPY pkg ./pkg
+COPY cmd/astro-relayer ./cmd/astro-relayer
+RUN CGO_ENABLED=0 go build -o /out/astro-relayer ./cmd/astro-relayer
+RUN CGO_ENABLED=0 go install github.com/gnolang/gno/gno.land/cmd/gnokey@v1.8.1
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates
+COPY --from=builder /out/astro-relayer /usr/local/bin/astro-relayer
+COPY --from=builder /go/bin/gnokey /usr/local/bin/gnokey
+EXPOSE 9091
+ENTRYPOINT ["/usr/local/bin/astro-relayer"]

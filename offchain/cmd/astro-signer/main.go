@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/astrooracle/offchain/pkg/fetcher"
+	"github.com/astrooracle/offchain/pkg/signer"
+)
+
+func main() {
+	keygen := flag.Bool("keygen", false, "Generate a new Ed25519 signer seed and public key")
+	seedHex := flag.String("seed", envOrDefault("ASTRO_SIGNER_SEED", ""), "32-byte hex Ed25519 seed")
+	chainID := flag.String("chain-id", envOrDefault("ASTRO_CHAIN_ID", "dev"), "Target Gno chain ID")
+	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", "gno.land/r/astrooracle/oracle"), "Target Oracle realm path")
+	feedsCSV := flag.String("feeds", envOrDefault("ASTRO_FEEDS", "GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD"), "Comma-separated feed IDs")
+	aggregatorURL := flag.String("aggregator", envOrDefault("ASTRO_AGGREGATOR_URL", ""), "Optional Aggregator base URL to push signed observations")
+	listenAddr := flag.String("listen", envOrDefault("ASTRO_SIGNER_LISTEN", ":8081"), "HTTP listen address")
+	streamWS := flag.Bool("stream", envOrDefault("ASTRO_WS_STREAM", "true") == "true", "Enable <1s real-time WebSocket exchange streamers (live mode)")
+	interval := flag.Duration("interval", envOrDefaultDuration("ASTRO_POLL_INTERVAL", 0), "Polling/signing interval (default: 2s streaming, 10s REST)")
+	mockPrices := flag.String("mock-prices", envOrDefault("ASTRO_MOCK_PRICES", ""), "Optional offline mock prices (e.g. GNOT/USD=1.51,BTC/USD=95000)")
+	flag.Parse()
+
+	if *interval <= 0 {
+		if *streamWS && strings.TrimSpace(*mockPrices) == "" {
+			*interval = 2 * time.Second
+		} else {
+			*interval = 10 * time.Second
+		}
+	}
+
+	if *keygen {
+		seed := make([]byte, ed25519.SeedSize)
+		if _, err := rand.Read(seed); err != nil {
+			log.Fatalf("keygen failed: %v", err)
+		}
+		priv := ed25519.NewKeyFromSeed(seed)
+		pub := priv.Public().(ed25519.PublicKey)
+		fmt.Printf("SEED_HEX=%s\nPUBKEY_HEX=%s\n", hex.EncodeToString(seed), hex.EncodeToString(pub))
+		return
+	}
+
+	if *seedHex == "" {
+		log.Fatal("missing -seed (or ASTRO_SIGNER_SEED); run with -keygen to generate one")
+	}
+	seedBytes, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(*seedHex), "0x"))
+	if err != nil || len(seedBytes) != ed25519.SeedSize {
+		log.Fatalf("invalid seed hex: must decode to %d bytes", ed25519.SeedSize)
+	}
+	priv := ed25519.NewKeyFromSeed(seedBytes)
+
+	feeds := splitCSV(*feedsCSV)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	var mf *fetcher.MultiFetcher
+	if strings.TrimSpace(*mockPrices) != "" {
+		parsed := parseMockPrices(*mockPrices)
+		mf = fetcher.NewMultiFetcher(
+			fetcher.Config{Decimals: 8, MinSources: 2, MaxSpreadBps: 500},
+			&fetcher.StaticSource{SourceName: "mock-a", Prices: parsed},
+			&fetcher.StaticSource{SourceName: "mock-b", Prices: parsed},
+		)
+	} else if *streamWS {
+		mf = fetcher.NewMultiFetcher(fetcher.DefaultConfig(), fetcher.DefaultStreamingSources(ctx, feeds, 4*time.Second)...)
+	} else {
+		mf = fetcher.NewMultiFetcher(fetcher.DefaultConfig(), fetcher.DefaultPublicSources(4*time.Second)...)
+	}
+
+	node, err := signer.NewNode(signer.Config{
+		PrivateKey:    priv,
+		ChainID:       *chainID,
+		RealmPath:     *realmPath,
+		Feeds:         feeds,
+		Decimals:      8,
+		AggregatorURL: strings.TrimRight(*aggregatorURL, "/"),
+	}, mf)
+	if err != nil {
+		log.Fatalf("init signer node: %v", err)
+	}
+
+	srv := &http.Server{Addr: *listenAddr, Handler: node.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		log.Printf("astro-signer listening on %s (pubkey=%s, chain=%s)", *listenAddr, node.PublicKeyHex(), *chainID)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http server error: %v", err)
+		}
+	}()
+
+	ticker := time.NewTicker(*interval)
+	defer ticker.Stop()
+
+	runPoll := func() {
+		pCtx, pCancel := context.WithTimeout(ctx, 8*time.Second)
+		defer pCancel()
+		if errs := node.PollOnce(pCtx); len(errs) > 0 {
+			for feed, e := range errs {
+				log.Printf("poll warning feed=%s err=%v", feed, e)
+			}
+		}
+	}
+
+	runPoll()
+	for {
+		select {
+		case <-ctx.Done():
+			shutCtx, sCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = srv.Shutdown(shutCtx)
+			sCancel()
+			return
+		case <-ticker.C:
+			runPoll()
+		}
+	}
+}
+
+func parseMockPrices(raw string) map[string]float64 {
+	out := make(map[string]float64)
+	for _, entry := range strings.Split(raw, ",") {
+		kv := strings.SplitN(strings.TrimSpace(entry), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		val, err := strconv.ParseFloat(strings.TrimSpace(kv[1]), 64)
+		if err == nil && val > 0 {
+			out[strings.TrimSpace(kv[0])] = val
+		}
+	}
+	return out
+}
+
+func splitCSV(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func envOrDefault(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func envOrDefaultDuration(k string, def time.Duration) time.Duration {
+	if v := os.Getenv(k); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+	}
+	return def
+}

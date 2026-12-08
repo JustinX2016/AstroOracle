@@ -1,0 +1,192 @@
+import type {
+  ChainStatus,
+  FeedHistoryResponse,
+  NetworkConfig,
+  OnChainState,
+  VaultState,
+} from "../types/oracle";
+
+function encodeBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function isPublicHostname(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h !== "" && h !== "localhost" && h !== "127.0.0.1";
+}
+
+function isLocalUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url.trim());
+}
+
+function buildEndpointCandidates(net: NetworkConfig): string[] {
+  const candidates: string[] = [];
+  const aggUrl = net.aggregatorUrl ? net.aggregatorUrl.replace(/\/+$/, "") : "";
+  const skipLocalAgg = !import.meta.env.DEV && isPublicHostname() && isLocalUrl(aggUrl);
+
+  if (import.meta.env.DEV) {
+    // Prefer local Vite proxy during dev to avoid browser CORS blocks on non-CORS nodes.
+    if (net.proxyRpcPath) {
+      candidates.push(net.proxyRpcPath);
+    }
+    if (aggUrl) {
+      candidates.push(`${aggUrl}/v1/rpc`);
+    }
+    if (net.rpcUrl) {
+      candidates.push(net.rpcUrl.replace(/\/+$/, ""));
+    }
+  } else {
+    // In production static hosting (Cloudflare Pages / Vercel), prefer direct HTTPS RPC first.
+    if (net.rpcUrl) {
+      candidates.push(net.rpcUrl.replace(/\/+$/, ""));
+    }
+    if (aggUrl && !skipLocalAgg) {
+      candidates.push(`${aggUrl}/v1/rpc`);
+    }
+    if (net.proxyRpcPath) {
+      candidates.push(net.proxyRpcPath);
+    }
+  }
+  return Array.from(new Set(candidates));
+}
+
+async function postJsonRpc<T>(net: NetworkConfig, method: string, params: Record<string, unknown>): Promise<T> {
+  const payload = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+  const endpoints = buildEndpointCandidates(net);
+  let lastErr: unknown = new Error("No RPC endpoint configured");
+
+  for (const endpoint of endpoints) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        throw new Error(`RPC HTTP ${resp.status} from ${endpoint}`);
+      }
+      const data = (await resp.json()) as { result?: T; error?: { message?: string; data?: string } };
+      if (data.error) {
+        throw new Error(data.error.data || data.error.message || "RPC error");
+      }
+      if (data.result === undefined) {
+        throw new Error(`Empty JSON-RPC result from ${endpoint}`);
+      }
+      return data.result;
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+export async function fetchChainStatus(net: NetworkConfig): Promise<ChainStatus> {
+  const res = await postJsonRpc<{
+    node_info?: { network?: string };
+    sync_info?: { latest_block_height?: string; latest_block_time?: string };
+  }>(net, "status", {});
+
+  return {
+    network: res.node_info?.network ?? net.chainId,
+    latestBlockHeight: Number(res.sync_info?.latest_block_height ?? 0),
+    latestBlockTime: res.sync_info?.latest_block_time ?? "",
+  };
+}
+
+interface AbciQueryResult {
+  response?: {
+    ResponseBase?: {
+      Error?: unknown;
+      Data?: string | null;
+      Log?: string;
+    };
+    Error?: unknown;
+    Data?: string | null;
+    Log?: string;
+  };
+}
+
+export async function abciQuery(net: NetworkConfig, path: string, dataStr: string): Promise<string> {
+  const res = await postJsonRpc<AbciQueryResult>(net, "abci_query", {
+    path,
+    data: encodeBase64Utf8(dataStr),
+  });
+
+  const base = res.response?.ResponseBase ?? res.response;
+  if (!base) {
+    throw new Error("Malformed ABCI query response");
+  }
+  if (base.Error) {
+    throw new Error(base.Log || JSON.stringify(base.Error));
+  }
+  if (!base.Data) {
+    return "";
+  }
+  return decodeBase64Utf8(base.Data);
+}
+
+export function parseQEvalString(raw: string): string {
+  const trimmed = raw.trim();
+  // Gno vm/qeval formats string return values as: ("..." string)
+  const match = trimmed.match(/^\(("[\s\S]*")\s+string\)$/);
+  if (match) {
+    return JSON.parse(match[1]) as string;
+  }
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return JSON.parse(trimmed) as string;
+  }
+  return trimmed;
+}
+
+export async function qRender(net: NetworkConfig, pkgPath: string, args = ""): Promise<string> {
+  return abciQuery(net, "vm/qrender", `${pkgPath}:${args}`);
+}
+
+export async function qEvalString(net: NetworkConfig, pkgPath: string, expr: string): Promise<string> {
+  const raw = await abciQuery(net, "vm/qeval", `${pkgPath}.${expr}`);
+  return parseQEvalString(raw);
+}
+
+export async function fetchOracleState(net: NetworkConfig): Promise<OnChainState> {
+  const jsonStr = await qEvalString(net, net.oracleRealm, "ExportStateJSON()");
+  return JSON.parse(jsonStr) as OnChainState;
+}
+
+export async function fetchFeedHistory(
+  net: NetworkConfig,
+  feedID: string,
+  limit = 32
+): Promise<FeedHistoryResponse> {
+  const safeId = feedID.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const jsonStr = await qEvalString(
+    net,
+    net.oracleRealm,
+    `ExportFeedHistoryJSON("${safeId}", ${limit})`
+  );
+  return JSON.parse(jsonStr) as FeedHistoryResponse;
+}
+
+export async function fetchVaultState(net: NetworkConfig): Promise<VaultState> {
+  const jsonStr = await qEvalString(net, net.vaultRealm, "ExportVaultJSON()");
+  return JSON.parse(jsonStr) as VaultState;
+}

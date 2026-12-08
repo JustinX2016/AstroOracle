@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: astro-aggregator
+    static_configs:
+      - targets: ["aggregator:8080"]
+
+  - job_name: astro-relayer
+    static_configs:
+      - targets: ["relayer:9091"]

@@ -1,0 +1,47 @@
+groups:
+  - name: astrooracle-alerts
+    rules:
+      - alert: AstroFeedStale
+        expr: astro_oracle_feed_age_seconds > 300
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Feed {{ $labels.feed }} stale on Pull-API"
+          description: "Age of {{ $labels.feed }} exceeded 300s."
+
+      - alert: AstroQuorumDegraded
+        expr: astro_oracle_feed_signers < 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Signer quorum below 3 for {{ $labels.feed }}"
+          description: "Active signers dropped to {{ $value }}."
+
+      - alert: AstroRelayerLowBalance
+        expr: astro_relayer_balance_ugnot > 0 and astro_relayer_balance_ugnot < 10000000
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Relayer wallet balance below 10 GNOT"
+          description: "Remaining balance is {{ $value }} ugnot."
+
+      - alert: AstroRelayerPushFailing
+        expr: astro_relayer_consecutive_errors >= 3
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "astro-relayer failing consecutive broadcasts"
+          description: "{{ $value }} consecutive relayer step errors recorded."
+
+      - alert: AstroRelayerDown
+        expr: up{job="astro-relayer"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "astro-relayer container unreachable"
+          description: "Prometheus cannot scrape relayer:9091."

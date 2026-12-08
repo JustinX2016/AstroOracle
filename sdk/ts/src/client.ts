@@ -1,0 +1,401 @@
+import type {
+  AdenaMessage,
+  AdenaProvider,
+  AllPricesResponse,
+  AstroOracleConfig,
+  AtomicPullCallParams,
+  FeedHistoryResponse,
+  OnChainState,
+  PriceBundle,
+  PullOptions,
+  VaultState,
+} from "./types.js";
+
+export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
+  chainId: "onyx-1",
+  rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
+  oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
+  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
+  aggregatorUrl: "http://127.0.0.1:8080",
+};
+
+const DEFAULT_MAX_AGE_SEC = 60;
+const DEFAULT_GAS_WANTED = 60_000_000;
+const DEFAULT_GAS_FEE = 150_000;
+
+export class AstroOracleClient {
+  readonly config: AstroOracleConfig;
+  private readonly timeoutMs: number;
+
+  constructor(config: AstroOracleConfig) {
+    if (!config.chainId || !config.rpcUrl || !config.oracleRealm) {
+      throw new Error("AstroOracleClient: chainId, rpcUrl, and oracleRealm are required");
+    }
+    this.config = {
+      ...config,
+      rpcUrl: config.rpcUrl.replace(/\/+$/, ""),
+      aggregatorUrl: config.aggregatorUrl ? config.aggregatorUrl.replace(/\/+$/, "") : undefined,
+    };
+    this.timeoutMs = config.requestTimeoutMs ?? 8000;
+  }
+
+  /** Creates a client pre-configured for the live Gno.land Onyx Testnet (`onyx-1`) deployment. */
+  static forOnyx(overrides: Partial<AstroOracleConfig> = {}): AstroOracleClient {
+    return new AstroOracleClient({ ...ONYX_TESTNET_PRESET, ...overrides });
+  }
+
+  /** Serializes multiple feed bundles into AstroOracle's newline-delimited `feedID|packedObs` batch format. */
+  static packBatchPayload(bundles: PriceBundle[]): string {
+    if (!bundles || bundles.length === 0) {
+      throw new Error("packBatchPayload: at least one bundle is required");
+    }
+    return bundles
+      .map((b) => {
+        if (!b.feed_id || !b.packed_observations) {
+          throw new Error(`packBatchPayload: bundle ${b.feed_id || "unknown"} missing packed_observations`);
+        }
+        return `${b.feed_id}|${b.packed_observations}`;
+      })
+      .join("\n");
+  }
+
+  /** Validates client-side quorum and staleness invariants before embedding a Pull payload in a tx. */
+  static validateBundle(bundle: PriceBundle, opts: PullOptions = {}): void {
+    const minSigners = opts.minSigners ?? bundle.threshold ?? 1;
+    if (!bundle.quorum_met || bundle.signer_count < minSigners) {
+      throw new Error(
+        `AstroOracle Pull-API quorum not met for ${bundle.feed_id}: ${bundle.signer_count}/${minSigners}`
+      );
+    }
+    if (!bundle.packed_observations) {
+      throw new Error(`AstroOracle Pull-API missing packed_observations for ${bundle.feed_id}`);
+    }
+    const maxAgeSec = opts.maxAgeSec ?? DEFAULT_MAX_AGE_SEC;
+    if (maxAgeSec > 0) {
+      const nowSec = opts.nowUnixSec ?? Math.floor(Date.now() / 1000);
+      const age = nowSec - bundle.median_timestamp;
+      if (age > maxAgeSec) {
+        throw new Error(
+          `AstroOracle bundle stale for ${bundle.feed_id}: age=${age}s > maxAgeSec=${maxAgeSec}s`
+        );
+      }
+    }
+  }
+
+  /** Fetches and validates a fresh M-of-N signed price bundle for one feed from the Aggregator Pull-API. */
+  async fetchPullBundle(feedID: string, opts: PullOptions = {}): Promise<PriceBundle> {
+    const agg = this.requireAggregator();
+    const encoded = encodeURIComponent(feedID);
+    const bundle = await this.fetchJson<PriceBundle>(`${agg}/v1/prices/${encoded}`);
+    AstroOracleClient.validateBundle(bundle, opts);
+    return bundle;
+  }
+
+  /** Fetches all active feed bundles from the Aggregator Pull-API, optionally validating quorum/freshness. */
+  async fetchAllPullBundles(opts: PullOptions & { filterValid?: boolean } = {}): Promise<PriceBundle[]> {
+    const agg = this.requireAggregator();
+    const res = await this.fetchJson<AllPricesResponse>(`${agg}/v1/prices`);
+    const feeds = Array.isArray(res.feeds) ? res.feeds : [];
+    if (opts.filterValid === false) {
+      return feeds;
+    }
+    return feeds.filter((b) => {
+      try {
+        AstroOracleClient.validateBundle(b, opts);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** Queries the full on-chain oracle state via TM2 ABCI `vm/qeval` (`ExportStateJSON()`). */
+  async getOnChainState(): Promise<OnChainState> {
+    const raw = await this.qEval(this.config.oracleRealm, "ExportStateJSON()");
+    return JSON.parse(raw) as OnChainState;
+  }
+
+  /** Queries ring-buffer historical rounds for `feedID` via `ExportFeedHistoryJSON`. */
+  async getFeedHistory(feedID: string, limit = 32): Promise<FeedHistoryResponse> {
+    const safeFeed = feedID.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const raw = await this.qEval(
+      this.config.oracleRealm,
+      `ExportFeedHistoryJSON("${safeFeed}", ${Math.max(1, Math.floor(limit))})`
+    );
+    return JSON.parse(raw) as FeedHistoryResponse;
+  }
+
+  /** Queries the configured consumer vault realm state via `ExportVaultJSON()`. */
+  async getVaultState(vaultRealm = this.config.vaultRealm): Promise<VaultState> {
+    if (!vaultRealm) {
+      throw new Error("AstroOracleClient: vaultRealm is not configured");
+    }
+    const raw = await this.qEval(vaultRealm, "ExportVaultJSON()");
+    return JSON.parse(raw) as VaultState;
+  }
+
+  /** Evaluates a Gno `vm/qrender` query on the configured oracle realm. */
+  async qRender(pathArg = "", realmPath = this.config.oracleRealm): Promise<string> {
+    const clean = pathArg.replace(/^:+/, "");
+    return this.abciQuery("vm/qrender", `${realmPath}:${clean}`);
+  }
+
+  /** Executes a Gno `vm/qeval` expression and unwraps the returned Gno `( "..." string )` literal. */
+  async qEval(realmPath: string, expr: string): Promise<string> {
+    const raw = await this.abciQuery("vm/qeval", `${realmPath}.${expr}`);
+    return unwrapGnoStringResult(raw);
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `oracle.UpdatePricePacked`. */
+  buildUpdatePriceMessage(params: {
+    caller: string;
+    feedID: string;
+    packedObservations: string;
+  }): AdenaMessage {
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: this.config.oracleRealm,
+        func: "UpdatePricePacked",
+        args: [params.feedID, params.packedObservations],
+      },
+    };
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `oracle.UpdatePricesBatchPacked`. */
+  buildBatchUpdateMessage(params: {
+    caller: string;
+    packedBatch: string;
+  }): AdenaMessage {
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: this.config.oracleRealm,
+        func: "UpdatePricesBatchPacked",
+        args: [params.packedBatch],
+      },
+    };
+  }
+
+  /** Builds a consumer realm `/vm.m_call` message attaching packed Pull-Oracle observations. */
+  buildConsumerPullMessage(params: {
+    caller: string;
+    pkgPath: string;
+    func: string;
+    args: string[];
+  }): AdenaMessage {
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: params.pkgPath,
+        func: params.func,
+        args: params.args,
+      },
+    };
+  }
+
+  /** Fetches a fresh Pull bundle and submits `oracle.UpdatePricePacked` via Adena Wallet. */
+  async executePullViaAdena(
+    feedID: string,
+    opts: PullOptions & { gasFee?: number; gasWanted?: number; memo?: string; adena?: AdenaProvider } = {}
+  ): Promise<{ txHash: string; bundle: PriceBundle }> {
+    const adena = resolveAdena(opts.adena);
+    const caller = await getAdenaAddress(adena, this.config.chainId);
+    const bundle = await this.fetchPullBundle(feedID, opts);
+    const msg = this.buildUpdatePriceMessage({
+      caller,
+      feedID,
+      packedObservations: bundle.packed_observations,
+    });
+    const txHash = await broadcastAdena(adena, {
+      messages: [msg],
+      gasFee: opts.gasFee ?? DEFAULT_GAS_FEE,
+      gasWanted: opts.gasWanted ?? DEFAULT_GAS_WANTED,
+      memo: opts.memo ?? `AstroOracle Pull: ${feedID}`,
+    });
+    return { txHash, bundle };
+  }
+
+  /** Fetches a fresh Pull bundle and executes any DeFi realm call atomically via Adena Wallet. */
+  async executeWithPullViaAdena(
+    params: AtomicPullCallParams & { adena?: AdenaProvider }
+  ): Promise<{ txHash: string; bundle: PriceBundle }> {
+    const adena = resolveAdena(params.adena);
+    const caller = params.caller || (await getAdenaAddress(adena, this.config.chainId));
+    const bundle = await this.fetchPullBundle(params.feedID, params.pullOptions);
+    const args = params.buildArgs
+      ? params.buildArgs(bundle.packed_observations, bundle)
+      : [...(params.args ?? []), bundle.packed_observations];
+
+    const msg = this.buildConsumerPullMessage({
+      caller,
+      pkgPath: params.pkgPath,
+      func: params.func,
+      args,
+    });
+    const txHash = await broadcastAdena(adena, {
+      messages: [msg],
+      gasFee: params.gasFee ?? DEFAULT_GAS_FEE,
+      gasWanted: params.gasWanted ?? DEFAULT_GAS_WANTED,
+      memo: params.memo ?? `AstroOracle Atomic Pull: ${params.func}`,
+    });
+    return { txHash, bundle };
+  }
+
+  /** Generates a copy-ready `gnokey maketx call` CLI invocation. */
+  buildGnokeyCommand(params: {
+    func: string;
+    args: string[];
+    pkgPath?: string;
+    keyName?: string;
+    gasFee?: string;
+    gasWanted?: string;
+    maxDeposit?: string;
+  }): string {
+    const parts = [
+      "gnokey maketx call",
+      `-pkgpath "${params.pkgPath ?? this.config.oracleRealm}"`,
+      `-func "${params.func}"`,
+    ];
+    for (const a of params.args) {
+      parts.push(`-args "${a.replace(/"/g, '\\"')}"`);
+    }
+    parts.push(
+      `-gas-fee ${params.gasFee ?? "150000ugnot"}`,
+      `-gas-wanted ${params.gasWanted ?? "60000000"}`,
+      `-max-deposit ${params.maxDeposit ?? "5000000ugnot"}`,
+      `-chainid "${this.config.chainId}"`,
+      `-remote "${this.config.rpcUrl}"`,
+      params.keyName ?? "<your-key-name>"
+    );
+    return parts.join(" ");
+  }
+
+  private requireAggregator(): string {
+    if (!this.config.aggregatorUrl) {
+      throw new Error("AstroOracleClient: aggregatorUrl is required for Pull-API calls");
+    }
+    return this.config.aggregatorUrl;
+  }
+
+  private async abciQuery(path: string, data: string): Promise<string> {
+    const resp = await this.fetchJson<{
+      error?: { message?: string; data?: string };
+      result?: {
+        response?: {
+          ResponseBase?: { Error?: unknown; Data?: string | null; Log?: string };
+          Error?: unknown;
+          Data?: string | null;
+          Log?: string;
+        };
+      };
+    }>(this.config.rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "abci_query",
+        params: { path, data: encodeBase64Utf8(data) },
+      }),
+    });
+
+    if (resp.error) {
+      throw new Error(resp.error.data || resp.error.message || "TM2 RPC error");
+    }
+    const base = resp.result?.response?.ResponseBase ?? resp.result?.response;
+    if (!base) {
+      throw new Error("Malformed ABCI query response");
+    }
+    if (base.Error) {
+      throw new Error(base.Log || JSON.stringify(base.Error));
+    }
+    return base.Data ? decodeBase64Utf8(base.Data) : "";
+  }
+
+  private async fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status} from ${url}${text ? `: ${text}` : ""}`);
+      }
+      return (await res.json()) as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export function unwrapGnoStringResult(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^\("((?:[^"\\]|\\.)*)"\s+string\)$/s);
+  if (match) {
+    return JSON.parse(`"${match[1]}"`) as string;
+  }
+  const idx = trimmed.indexOf('("');
+  const end = trimmed.lastIndexOf('" string)');
+  if (idx !== -1 && end > idx) {
+    return JSON.parse(`"${trimmed.slice(idx + 2, end)}"`) as string;
+  }
+  return trimmed;
+}
+
+function encodeBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function decodeBase64Utf8(b64: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function resolveAdena(override?: AdenaProvider): AdenaProvider {
+  const provider = override ?? (globalThis as { adena?: AdenaProvider }).adena;
+  if (!provider) {
+    throw new Error("Adena Wallet not found on globalThis.adena");
+  }
+  return provider;
+}
+
+async function getAdenaAddress(adena: AdenaProvider, chainId: string): Promise<string> {
+  if (adena.AddEstablish) {
+    await adena.AddEstablish("AstroOracle SDK").catch(() => undefined);
+  }
+  if (adena.SwitchNetwork) {
+    await adena.SwitchNetwork(chainId).catch(() => undefined);
+  }
+  const acc = await adena.GetAccount();
+  if (!acc?.data?.address) {
+    throw new Error(acc?.message || "Failed to retrieve Adena account address");
+  }
+  return acc.data.address;
+}
+
+async function broadcastAdena(
+  adena: AdenaProvider,
+  params: { messages: AdenaMessage[]; gasFee: number; gasWanted: number; memo: string }
+): Promise<string> {
+  const res = await adena.DoContract(params);
+  if (res.code !== 0 && res.status !== "success") {
+    throw new Error(res.message || "Adena transaction rejected");
+  }
+  return res.data?.hash || "submitted";
+}

@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import test from "node:test";
+import { AstroOracleClient } from "../client.js";
+import type { AdenaProvider, PriceBundle } from "../types.js";
+
+function sampleBundle(override: Partial<PriceBundle> = {}): PriceBundle {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return {
+    feed_id: "GNOT/USD",
+    decimals: 8,
+    median_price: 3782500,
+    median_timestamp: nowSec - 2,
+    signer_count: 3,
+    threshold: 3,
+    quorum_met: true,
+    observations: [
+      {
+        price: 3782500,
+        timestamp: nowSec - 2,
+        pub_key_hex: "aa".repeat(32),
+        signature_hex: "bb".repeat(64),
+      },
+    ],
+    packed_observations: `3782500,${nowSec - 2},${"aa".repeat(32)},${"bb".repeat(64)}`,
+    ...override,
+  };
+}
+
+test("AstroOracleClient fetches fresh bundles, queries Onyx ABCI, and builds Adena/CLI calls", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const gnotBundle = sampleBundle({ feed_id: "GNOT/USD", median_timestamp: nowSec - 2 });
+  const staleBundle = sampleBundle({
+    feed_id: "STALE/USD",
+    median_timestamp: nowSec - 500,
+  });
+  const noQuorumBundle = sampleBundle({
+    feed_id: "NOQUORUM/USD",
+    signer_count: 1,
+    quorum_met: false,
+  });
+
+  const srv = http.createServer((req, res) => {
+    if (req.url === "/v1/prices/GNOT%2FUSD") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(gnotBundle));
+      return;
+    }
+    if (req.url === "/v1/prices/STALE%2FUSD") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(staleBundle));
+      return;
+    }
+    if (req.url === "/v1/prices/NOQUORUM%2FUSD") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(noQuorumBundle));
+      return;
+    }
+    if (req.url === "/v1/prices") {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          chain_id: "onyx-1",
+          realm_path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
+          feeds: [gnotBundle, staleBundle, noQuorumBundle],
+        })
+      );
+      return;
+    }
+    if (req.method === "POST" && req.url === "/") {
+      const stateJson = JSON.stringify({
+        chain_id: "onyx-1",
+        block_height: 1701188,
+        block_time: nowSec,
+        global_paused: false,
+        admin: "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x",
+        guardian: "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x",
+        threshold: 3,
+        signer_count: 3,
+        signers: [],
+        feeds: [],
+      });
+      const gnoResult = `("${stateJson.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" string)`;
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            response: {
+              ResponseBase: {
+                Data: Buffer.from(gnoResult, "utf8").toString("base64"),
+              },
+            },
+          },
+        })
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end("not found");
+  });
+
+  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+  const addr = srv.address();
+  assert(addr && typeof addr !== "string");
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const client = AstroOracleClient.forOnyx({
+      rpcUrl: baseUrl,
+      aggregatorUrl: baseUrl,
+    });
+
+    const bundle = await client.fetchPullBundle("GNOT/USD", { maxAgeSec: 60 });
+    assert.equal(bundle.feed_id, "GNOT/USD");
+    assert.equal(bundle.median_price, 3782500);
+
+    await assert.rejects(
+      () => client.fetchPullBundle("STALE/USD", { maxAgeSec: 60 }),
+      /stale/i
+    );
+    await assert.rejects(
+      () => client.fetchPullBundle("NOQUORUM/USD"),
+      /quorum/i
+    );
+
+    const validBundles = await client.fetchAllPullBundles({ maxAgeSec: 60 });
+    assert.equal(validBundles.length, 1);
+    assert.equal(validBundles[0].feed_id, "GNOT/USD");
+
+    const packedBatch = AstroOracleClient.packBatchPayload([gnotBundle]);
+    assert(packedBatch.startsWith("GNOT/USD|3782500,"));
+
+    const state = await client.getOnChainState();
+    assert.equal(state.chain_id, "onyx-1");
+    assert.equal(state.block_height, 1701188);
+    assert.equal(state.threshold, 3);
+
+    const mockAdena: AdenaProvider = {
+      GetAccount: async () => ({ data: { address: "g1user" } }),
+      DoContract: async (params) => {
+        assert.equal(params.messages[0].value.func, "EvaluatePositionWithPull");
+        assert.equal(params.gasWanted, 60_000_000);
+        return { code: 0, status: "success", data: { hash: "TX_ONYX_1" } };
+      },
+    };
+    const res = await client.executeWithPullViaAdena({
+      caller: "g1user",
+      pkgPath: client.config.vaultRealm!,
+      func: "EvaluatePositionWithPull",
+      args: ["GNOT/USD", "10000000000", "6", "18000000000", "300"],
+      feedID: "GNOT/USD",
+      adena: mockAdena,
+    });
+    assert.equal(res.txHash, "TX_ONYX_1");
+
+    const cli = client.buildGnokeyCommand({
+      func: "UpdatePricePacked",
+      args: ["GNOT/USD", bundle.packed_observations],
+    });
+    assert(cli.includes("-gas-wanted 60000000"));
+    assert(cli.includes('-chainid "onyx-1"'));
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
