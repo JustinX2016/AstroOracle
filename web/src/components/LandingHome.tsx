@@ -6,17 +6,23 @@ import {
   Blocks,
   Boxes,
   CheckCircle2,
+  Clock,
   Code2,
   Copy,
   Database,
   ExternalLink,
+  Flag,
+  Github,
   Layers,
   Lock,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   Zap,
 } from "lucide-react";
 import { ASTRO_PRODUCTS, DEFI_USE_CASES } from "../data/products";
+import { COMPACT_ROADMAP } from "../data/roadmap";
+import { CORE_DEVELOPERS, FOUNDER_PROFILE } from "../data/team";
 import { copyToClipboard, formatFixed } from "../lib/format";
 import { TokenAvatar } from "./TokenAvatar";
 import {
@@ -44,6 +50,7 @@ interface LandingHomeProps {
   aggHealth?: AggregatorHealth | null;
   bundles?: AggregatorBundle[];
   onNavigateTab: (tab: ActiveTab) => void;
+  onOpenProductDetail: (productId: string) => void;
   onSelectFeedAndOpen: (feedId: string) => void;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
@@ -185,6 +192,7 @@ export function LandingHome({
   aggHealth,
   bundles,
   onNavigateTab,
+  onOpenProductDetail,
   onSelectFeedAndOpen,
   onNotify,
 }: LandingHomeProps) {
@@ -349,7 +357,7 @@ export function LandingHome({
         </SpotlightCard>
       </div>
 
-      {/* NEW Section 1: Modular Product Stack Showcase (RedStone + Chainlink style) */}
+      {/* Section 1: Modular Product Stack Showcase */}
       <section aria-labelledby="products-stack-heading">
         <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
           <div>
@@ -363,11 +371,11 @@ export function LandingHome({
             className="btn btn-sm"
             onClick={() => onNavigateTab("products")}
           >
-            All 10 Products &amp; Roadmap <ArrowRight size={12} />
+            All {ASTRO_PRODUCTS.length} Products &amp; Deep Specs <ArrowRight size={12} />
           </button>
         </div>
 
-        <div className="products-stack-grid">
+        <div className="products-stack-grid-3">
           {LIVE_PRODUCTS.map((product, idx) => (
             <SpotlightCard
               key={product.id}
@@ -375,7 +383,7 @@ export function LandingHome({
               delay={0.04 + idx * 0.04}
               glowColor={
                 product.status === "live"
-                  ? "rgba(16,185,129,0.15)"
+                  ? "rgba(8, 71, 247, 0.16)"
                   : "rgba(34,211,238,0.15)"
               }
             >
@@ -392,17 +400,26 @@ export function LandingHome({
                 </span>
               </div>
               <h3 style={{ margin: "6px 0 4px", fontSize: 16 }}>{product.name}</h3>
-              <div className="product-ref-tag mono">{product.benchmarkRef}</div>
+              <div className="product-ref-tag mono">{product.architectureTag}</div>
               <p className="small muted" style={{ margin: "8px 0 12px", flex: 1 }}>
                 {product.tagline}
               </p>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onNavigateTab(product.actionTab ?? "products")}
-              >
-                {product.actionLabel} <ArrowRight size={12} />
-              </button>
+              <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onOpenProductDetail(product.id)}
+                >
+                  Full Details
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onNavigateTab(product.actionTab ?? "products")}
+                >
+                  {product.actionLabel} <ArrowRight size={12} />
+                </button>
+              </div>
             </SpotlightCard>
           ))}
         </div>
@@ -410,9 +427,9 @@ export function LandingHome({
         {/* Next-Gen Proposed Roadmap Strip */}
         <div className="products-roadmap-strip">
           <div className="row-gap" style={{ flexShrink: 0 }}>
-            <Sparkles size={14} color="var(--indigo)" />
+            <Sparkles size={14} color="var(--brand-light)" />
             <span className="small" style={{ fontWeight: 600 }}>
-              Proposed Expansion Suite
+              Upcoming Protocol Modules
             </span>
           </div>
           <div className="roadmap-chips-wrap">
@@ -421,18 +438,18 @@ export function LandingHome({
                 key={item.id}
                 type="button"
                 className="roadmap-chip"
-                onClick={() => onNavigateTab("products")}
+                onClick={() => onOpenProductDetail(item.id)}
                 title={`${item.name}: ${item.tagline}`}
               >
                 <span className="roadmap-chip-name">{item.name}</span>
-                <span className="roadmap-chip-ref mono">{item.benchmarkRef.split("/")[0].trim()}</span>
+                <span className="roadmap-chip-ref mono">{item.architectureTag}</span>
               </button>
             ))}
           </div>
         </div>
       </section>
 
-      {/* NEW Section 2: Built for Every DeFi Vertical (Chainlink Use-Case Switcher) */}
+      {/* Section 2: Built for Every DeFi Vertical */}
       <SpotlightCard className="card" delay={0.06} glowColor="rgba(34,211,238,0.14)">
         <div className="section-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
           <div>
@@ -656,6 +673,172 @@ export function LandingHome({
         </div>
       </SpotlightCard>
 
+      {/* Compact Development Roadmap Overview */}
+      <section aria-labelledby="compact-roadmap-heading">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="hero-eyebrow">Execution Progress</div>
+            <h2 id="compact-roadmap-heading" className="section-title">
+              Development Roadmap (Phases A–G Live · H–J Next)
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => onNavigateTab("roadmap")}
+          >
+            <Flag size={12} /> View Detailed Roadmap <ArrowRight size={12} />
+          </button>
+        </div>
+
+        <div className="roadmap-mini-grid">
+          {COMPACT_ROADMAP.map((m, idx) => (
+            <SpotlightCard
+              key={m.phaseRange}
+              delay={0.03 + idx * 0.04}
+              glowColor={m.status === "completed" ? "rgba(16,185,129,0.14)" : "rgba(8,71,247,0.18)"}
+              className="card roadmap-mini-card"
+            >
+              <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+                <span className="mono small" style={{ color: "var(--brand-tint)", fontWeight: 700 }}>
+                  {m.phaseRange}
+                </span>
+                <span className={m.status === "completed" ? "badge status-pill-live" : "badge status-pill-roadmap"}>
+                  {m.status === "completed" ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                  {m.badge}
+                </span>
+              </div>
+              <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>{m.title}</h3>
+              <p className="small muted" style={{ margin: 0 }}>
+                {m.summary}
+              </p>
+            </SpotlightCard>
+          ))}
+        </div>
+      </section>
+
+      {/* Core Team & Builders — Editorial Fashion Noir Showcase */}
+      <section aria-labelledby="team-heading" className="team-section">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="hero-eyebrow">Builders &amp; Protocol Contributors</div>
+            <h2 id="team-heading" className="section-title">
+              Core Engineering Team
+            </h2>
+          </div>
+          <div className="row-gap">
+            <a
+              href="https://github.com/JustinX2016/AstroOracle"
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-sm"
+            >
+              <Github size={13} /> Open Source Repo <ExternalLink size={11} />
+            </a>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onNavigateTab("become-signer")}
+            >
+              <UserPlus size={13} /> Join Validator Committee
+            </button>
+          </div>
+        </div>
+
+        {/* Featured Co-Founder Noir Cutout Card */}
+        <motion.div
+          className="team-founder-card"
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          whileHover={{ y: -3 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="team-founder-visual">
+            <div className="team-noir-aura" aria-hidden="true" />
+            <motion.img
+              src={FOUNDER_PROFILE.avatar}
+              alt={`${FOUNDER_PROFILE.name} — ${FOUNDER_PROFILE.role}`}
+              className="team-founder-cutout"
+              whileHover={{ scale: 1.03, y: -4 }}
+              transition={{ type: "spring", stiffness: 220, damping: 20 }}
+            />
+          </div>
+
+          <div className="team-founder-body">
+            <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <span className="badge badge-info mono">{FOUNDER_PROFILE.titleTag}</span>
+              {FOUNDER_PROFILE.githubUrl && (
+                <a
+                  href={FOUNDER_PROFILE.githubUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="team-github-pill mono"
+                >
+                  <Github size={13} />
+                  {FOUNDER_PROFILE.githubHandle}
+                  <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+
+            <h3 className="team-founder-name">{FOUNDER_PROFILE.name}</h3>
+            <div className="team-founder-role">{FOUNDER_PROFILE.role}</div>
+            <p className="small muted" style={{ margin: "10px 0 14px", maxWidth: 620 }}>
+              {FOUNDER_PROFILE.bio}
+            </p>
+
+            <div className="product-chips">
+              {FOUNDER_PROFILE.highlights.map((h) => (
+                <span key={h} className="badge mono">
+                  {h}
+                </span>
+              ))}
+            </div>
+          </div>
+        </motion.div>
+
+        {/* 4 Core Developers Noir Portrait Grid */}
+        <div className="team-grid-4">
+          {CORE_DEVELOPERS.map((dev, idx) => (
+            <motion.div
+              key={dev.id}
+              className="team-dev-card"
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.15 }}
+              whileHover={{ y: -5 }}
+              transition={{ duration: 0.3, delay: idx * 0.05, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <div className="team-dev-portrait-wrap">
+                <img
+                  src={dev.avatar}
+                  alt={`${dev.name} — ${dev.role}`}
+                  className="team-dev-portrait"
+                  loading="lazy"
+                />
+                <span className="team-dev-tag mono">{dev.titleTag}</span>
+              </div>
+
+              <div className="team-dev-body">
+                <div className="team-dev-name">{dev.name}</div>
+                <div className="team-dev-role">{dev.role}</div>
+                <p className="small muted" style={{ margin: "6px 0 10px" }}>
+                  {dev.bio}
+                </p>
+                <div className="product-chips">
+                  {dev.highlights.map((h) => (
+                    <span key={h} className="badge badge-info mono" style={{ fontSize: 10 }}>
+                      {h}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
       {/* Security & Verifiability Trust Strip */}
       <div className="trust-strip">
         <div className="trust-pill">
@@ -667,35 +850,34 @@ export function LandingHome({
           <span>0 High / Critical npm Vulnerabilities</span>
         </div>
         <div className="trust-pill">
-          <Lock size={15} color="var(--indigo)" />
+          <Lock size={15} color="var(--brand-light)" />
           <span>2-Step Admin Handover + Guardian Pause</span>
         </div>
         <div className="trust-pill">
           <Activity size={15} color="var(--amber)" />
-          <span>Live Pull-API + Prometheus Telemetry</span>
+          <span>Live Pull · Bolt · PoR Telemetry</span>
         </div>
       </div>
 
-      {/* Live Verified Contracts Banner */}
+      {/* Live Verified Contracts & Validator CTA Banner */}
       <div className="cta-footer-card">
         <div>
           <div className="row-gap">
             <CheckCircle2 size={16} color="var(--emerald)" />
-            <strong>Verified Live on Onyx Testnet (`onyx-1`)</strong>
+            <strong>Verified Live on Onyx Testnet (`onyx-1`) · 5 Deployed Realms</strong>
           </div>
           <div className="small muted mono" style={{ marginTop: 4 }}>
             {network.oracleRealm}
           </div>
         </div>
         <div className="row-gap">
-          <a
-            href="/api/pull/v1/prices"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
             className="btn btn-sm"
+            onClick={() => onNavigateTab("become-signer")}
           >
-            Live /api/pull <ExternalLink size={12} />
-          </a>
+            <UserPlus size={12} /> Become a Signer
+          </button>
           <button
             type="button"
             className="btn btn-sm"

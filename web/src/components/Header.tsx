@@ -45,11 +45,15 @@ interface HeaderProps {
 
 const TAB_TITLES: Record<ActiveTab, { label: string; sub: string }> = {
   home: { label: "Overview", sub: "Institutional Oracle Network on Gno.land" },
-  products: { label: "Products", sub: "Pull, Push, Bolt Streams & Roadmap" },
+  products: { label: "Products", sub: "Pull, Push, Bolt Streams & Proof of Reserve" },
+  "product-detail": { label: "Product Architecture", sub: "Deep Technical Spec & SDK Code" },
+  roadmap: { label: "Roadmap", sub: "Phases A–G Live · Phases H–J Mainnet Track" },
   feeds: { label: "Markets", sub: "On-Chain Spot & TWAP Guard Feeds" },
   bolt: { label: "Bolt Streams", sub: "AstroDex High-Freq Commit-Reveal" },
+  por: { label: "Proof of Reserve", sub: "M-of-N Collateral Attestations & Mint Guard" },
   pull: { label: "Pull Vault", sub: "Atomic Ed25519 Collateral Evaluation" },
   signers: { label: "Signers", sub: "M-of-N Threshold Committee Health" },
+  "become-signer": { label: "Become a Signer", sub: "Validator & Signer Onboarding Portal" },
   governance: { label: "Governance", sub: "Realm Parameters, Pause & Admin" },
   developers: { label: "SDK & Docs", sub: "@astrooracle/sdk & GnoVM Contracts" },
 };

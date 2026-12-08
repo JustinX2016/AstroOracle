@@ -1,13 +1,11 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Activity,
   ArrowRight,
   Boxes,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Code2,
   Copy,
   Cpu,
   ExternalLink,
@@ -41,6 +39,7 @@ interface ProductsPageProps {
   aggHealth: AggregatorHealth | null;
   onChainState: OnChainState | null;
   onNavigateTab: (tab: ActiveTab) => void;
+  onOpenProductDetail: (productId: string) => void;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
@@ -73,6 +72,7 @@ export function ProductsPage({
   aggHealth,
   onChainState,
   onNavigateTab,
+  onOpenProductDetail,
   onNotify,
 }: ProductsPageProps) {
   const [selectedModel, setSelectedModel] = useState<(typeof DELIVERY_MODELS)[number]["id"]>("pull");
@@ -99,10 +99,12 @@ export function ProductsPage({
         <div className="hero-inner" style={{ paddingTop: 36, paddingBottom: 30 }}>
           <div className="hero-badges-row">
             <span className="badge status-pill-live mono">
-              <span className="live-dot" />4 Live Modules on {network.chainId}
+              <span className="live-dot" />
+              {ASTRO_PRODUCTS.filter((p) => p.status !== "roadmap").length} Live Modules on {network.chainId}
             </span>
             <span className="badge status-pill-roadmap mono">
-              <Sparkles size={11} />6 Proposed Roadmap Modules
+              <Sparkles size={11} />
+              {ASTRO_PRODUCTS.filter((p) => p.status === "roadmap").length} Roadmap Modules
             </span>
             <span className={`badge ${aggHealth ? "badge-ok" : "badge-info"} mono`}>
               {aggHealth
@@ -118,34 +120,34 @@ export function ProductsPage({
           </h1>
 
           <p className="landing-lead">
-            Inspired by modular Pull/Push &amp; multi-service oracle standards (RedStone &amp; Chainlink)
-            and engineered from the ground up for GnoVM determinism across <strong>Market Data</strong>,{" "}
-            <strong>Capital Efficiency &amp; OEV</strong>, and <strong>Verifiable Compute &amp; RWA</strong>.
+            Purpose-built modular oracle architecture engineered from the ground up for GnoVM determinism across{" "}
+            <strong>Market Data</strong>, <strong>Capital Efficiency &amp; OEV</strong>, and{" "}
+            <strong>Verifiable Compute &amp; RWA</strong>.
           </p>
 
           <div className="hero-cta-row">
-            <RippleButton variant="primary" onClick={() => onNavigateTab("pull")}>
+            <RippleButton variant="primary" onClick={() => onNavigateTab("bolt")}>
               <Zap size={14} />
-              Try Atomic Pull Vault
+              Open Bolt Streams
               <ArrowRight size={13} />
             </RippleButton>
-            <RippleButton variant="secondary" onClick={() => onNavigateTab("feeds")}>
-              <Activity size={14} color="var(--cyan)" />
-              View Live Markets
+            <RippleButton variant="secondary" onClick={() => onNavigateTab("por")}>
+              <ShieldCheck size={14} color="var(--emerald)" />
+              Proof of Reserve
             </RippleButton>
             <button
               type="button"
               className="btn"
-              onClick={() => onNavigateTab("developers")}
+              onClick={() => onNavigateTab("roadmap")}
             >
-              <Code2 size={14} />
-              SDK &amp; Contracts
+              <Layers size={14} />
+              Protocol Roadmap
             </button>
           </div>
         </div>
       </StarsBackground>
 
-      {/* Delivery Model Spotlight (RedStone Core / Classic / Bolt / Atom style) */}
+      {/* Delivery Model Spotlight */}
       <SpotlightCard className="card" delay={0.04} glowColor="rgba(8,71,247,0.16)">
         <div className="section-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
           <div>
@@ -287,7 +289,7 @@ export function ProductsPage({
 
                 <h3 className="product-card-title">{product.name}</h3>
                 <div className="product-card-tagline">{product.tagline}</div>
-                <div className="product-ref-tag mono">Model Ref: {product.benchmarkRef}</div>
+                <div className="product-ref-tag mono">{product.architectureTag}</div>
 
                 <p className="small muted" style={{ margin: "10px 0 12px" }}>
                   {product.summary}
@@ -334,17 +336,26 @@ export function ProductsPage({
                 )}
 
                 <div className="product-card-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => toggleSpec(product.id)}
-                  >
-                    <Cpu size={12} />
-                    {isExpanded ? "Hide Technical Spec" : "Technical Spec"}
-                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                  </button>
+                  <div className="row-gap" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => toggleSpec(product.id)}
+                    >
+                      <Cpu size={12} />
+                      {isExpanded ? "Hide Spec" : "Quick Spec"}
+                      {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onOpenProductDetail(product.id)}
+                    >
+                      Details Page <ArrowRight size={11} />
+                    </button>
+                  </div>
 
-                  {product.actionTab ? (
+                  {product.actionTab && (
                     <RippleButton
                       variant="primary"
                       size="sm"
@@ -352,20 +363,6 @@ export function ProductsPage({
                     >
                       {product.actionLabel} <ArrowRight size={12} />
                     </RippleButton>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={async () => {
-                        const ok = await copyToClipboard(product.codeSnippet);
-                        onNotify(
-                          ok ? "info" : "error",
-                          ok ? `${product.name} spec copied` : "Copy failed"
-                        );
-                      }}
-                    >
-                      <Copy size={12} /> Copy Interface
-                    </button>
                   )}
                 </div>
               </SpotlightCard>
@@ -390,19 +387,19 @@ export function ProductsPage({
                 <th>Product</th>
                 <th>Pillar</th>
                 <th>Status</th>
-                <th>Industry Parallel</th>
+                <th>Architecture Pattern</th>
                 <th>Primary GnoVM Mechanism</th>
               </tr>
             </thead>
             <tbody>
               {ASTRO_PRODUCTS.map((p) => (
-                <tr key={p.id}>
+                <tr key={p.id} className="clickable" onClick={() => onOpenProductDetail(p.id)}>
                   <td><strong>{p.name}</strong></td>
                   <td className="small muted">{p.pillarLabel}</td>
                   <td>
                     <span className={statusClassName(p.status)}>{p.statusLabel}</span>
                   </td>
-                  <td className="small muted">{p.benchmarkRef}</td>
+                  <td className="small muted">{p.architectureTag}</td>
                   <td className="mono small">{p.gnoPrimitive}</td>
                 </tr>
               ))}

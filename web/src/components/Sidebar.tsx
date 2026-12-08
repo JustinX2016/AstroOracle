@@ -5,8 +5,11 @@ import {
   Calculator,
   Compass,
   ExternalLink,
+  Flag,
+  Lock,
   Shield,
   TrendingUp,
+  UserPlus,
   X,
   Zap,
 } from "lucide-react";
@@ -39,6 +42,7 @@ const SECTIONS: SidebarSection[] = [
     items: [
       { id: "home", label: "Overview", icon: <Compass size={16} /> },
       { id: "products", label: "Products", icon: <Boxes size={16} /> },
+      { id: "roadmap", label: "Roadmap", icon: <Flag size={16} /> },
     ],
   },
   {
@@ -52,6 +56,13 @@ const SECTIONS: SidebarSection[] = [
         badge: "LIVE",
         badgeTone: "live",
       },
+      {
+        id: "por",
+        label: "Proof of Reserve",
+        icon: <Lock size={16} />,
+        badge: "LIVE",
+        badgeTone: "live",
+      },
       { id: "pull", label: "Pull Vault", icon: <Calculator size={16} /> },
     ],
   },
@@ -59,6 +70,13 @@ const SECTIONS: SidebarSection[] = [
     label: "Network",
     items: [
       { id: "signers", label: "Signers", icon: <Activity size={16} /> },
+      {
+        id: "become-signer",
+        label: "Become a Signer",
+        icon: <UserPlus size={16} />,
+        badge: "JOIN",
+        badgeTone: "beta",
+      },
       { id: "governance", label: "Governance", icon: <Shield size={16} /> },
       { id: "developers", label: "SDK & Docs", icon: <BookOpen size={16} /> },
     ],
@@ -156,7 +174,9 @@ export function Sidebar({
               <div className="sidebar-section-label">{section.label}</div>
               <div className="sidebar-section-list">
                 {section.items.map((item) => {
-                  const active = activeTab === item.id;
+                  const active =
+                    activeTab === item.id ||
+                    (item.id === "products" && activeTab === "product-detail");
                   return (
                     <button
                       key={item.id}

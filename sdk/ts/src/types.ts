@@ -4,8 +4,11 @@ export interface AstroOracleConfig {
   oracleRealm: string;
   vaultRealm?: string;
   boltRealm?: string;
+  porRealm?: string;
+  registryRealm?: string;
   aggregatorUrl?: string;
   boltUrl?: string;
+  porUrl?: string;
   requestTimeoutMs?: number;
 }
 
@@ -229,4 +232,93 @@ export interface BoltSettleParams {
   streamSeq: string | number;
   packedObservations: string;
   boltRealm?: string;
+}
+
+export interface SignedPoRAttestation {
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  timestamp: number;
+  pub_key_hex: string;
+  signature_hex: string;
+}
+
+export interface PoRProofBundle {
+  reserve_id: string;
+  asset_symbol: string;
+  custodian: string;
+  asset_type: "LST" | "BRIDGED" | "STABLECOIN" | "RWA";
+  decimals: number;
+  auditor_note?: string;
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  backing_ratio_bps: number;
+  timestamp: number;
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  attestations: SignedPoRAttestation[];
+  packed_attestations: string;
+}
+
+export interface AllPoRProofsResponse {
+  chain_id: string;
+  por_realm: string;
+  registry_realm: string;
+  generated_at: number;
+  reserves: PoRProofBundle[];
+}
+
+export interface PoRReserveState {
+  reserve_id: string;
+  asset_symbol: string;
+  custodian: string;
+  asset_type: string;
+  decimals: number;
+  min_backing_bps: number;
+  max_age_sec: number;
+  mint_cap_scaled: number;
+  manual_paused: boolean;
+  auto_paused: boolean;
+  mint_allowed: boolean;
+  has_attestation: boolean;
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  backing_ratio_bps: number;
+  timestamp: number;
+  block_height: number;
+  round_id: number;
+  signer_count: number;
+}
+
+export interface PoRRealmState {
+  chain_id: string;
+  block_height: number;
+  block_time: number;
+  threshold: number;
+  signer_count: number;
+  reserves: PoRReserveState[];
+}
+
+export interface SignerApplication {
+  id: number;
+  applicant: string;
+  pub_key_hex: string;
+  moniker: string;
+  organization: string;
+  region: string;
+  contact: string;
+  infra_spec: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  review_note: string;
+  applied_height: number;
+  applied_time: number;
+}
+
+export interface RegistryRealmState {
+  total_applications: number;
+  admin: string;
+  applications: SignerApplication[];
 }

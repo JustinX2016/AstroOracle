@@ -2015,6 +2015,275 @@ tbody tr.row-selected {
   flex-wrap: wrap;
 }
 
+/* ---------- Official Token Icons & Extended Grids ---------- */
+.official-token-icon {
+  display: block;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.products-stack-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/* ---------- Compact & Full Roadmap Styles ---------- */
+.roadmap-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.roadmap-mini-card {
+  padding: 16px;
+}
+
+.roadmap-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: relative;
+}
+
+.roadmap-phase-card.done {
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+.roadmap-phase-card.upcoming {
+  border-color: rgba(8, 71, 247, 0.28);
+}
+
+.roadmap-phase-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.roadmap-node-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+}
+
+.roadmap-node-dot.done {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.roadmap-node-dot.upcoming {
+  background: var(--brand-soft);
+  color: var(--brand-light);
+}
+
+.roadmap-deliverables {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.roadmap-deliv-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.roadmap-phase-foot {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Black & White Fashion Noir Core Team Section ---------- */
+.team-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.team-founder-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  align-items: stretch;
+  border-radius: 20px;
+  border: 1px solid rgba(8, 71, 247, 0.32);
+  background:
+    radial-gradient(ellipse 65% 80% at 16% 50%, rgba(8, 71, 247, 0.14), transparent 72%),
+    linear-gradient(135deg, rgba(17, 19, 28, 0.98), rgba(9, 10, 14, 0.99));
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.team-founder-card:hover {
+  border-color: rgba(59, 130, 246, 0.62);
+  box-shadow: 0 24px 60px rgba(8, 71, 247, 0.18);
+}
+
+.team-founder-visual {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 280px;
+  padding: 18px 14px 0;
+  background: radial-gradient(circle at 50% 62%, rgba(8, 71, 247, 0.24), transparent 70%);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.team-noir-aura {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.26) 0%, transparent 72%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.team-founder-cutout {
+  position: relative;
+  z-index: 1;
+  height: 268px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.78));
+  user-select: none;
+}
+
+.team-founder-body {
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.team-founder-name {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  margin: 12px 0 3px;
+}
+
+.team-founder-role {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--brand-tint);
+}
+
+.team-github-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.38);
+  background: rgba(8, 71, 247, 0.12);
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.team-github-pill:hover {
+  background: var(--brand);
+  border-color: var(--brand-tint);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.team-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.team-dev-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.team-dev-card:hover {
+  border-color: rgba(8, 71, 247, 0.55);
+  box-shadow: 0 14px 34px rgba(8, 71, 247, 0.14);
+}
+
+.team-dev-portrait-wrap {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: #09090c;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.team-dev-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.team-dev-card:hover .team-dev-portrait {
+  transform: scale(1.06);
+}
+
+.team-dev-tag {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(9, 9, 12, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(59, 130, 246, 0.38);
+  color: #dbeafe;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.team-dev-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.team-dev-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.team-dev-role {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-tint);
+  margin-top: 2px;
+}
+
 /* ---------- Light Mode (AstroLock Daylight Polarity) ---------- */
 html.light .topbar {
   background: rgba(248, 249, 251, 0.88);
@@ -2131,10 +2400,45 @@ html.light tbody tr.clickable:hover {
   background: rgba(8, 71, 247, 0.04);
 }
 
+html.light .team-founder-card {
+  background:
+    radial-gradient(ellipse 65% 80% at 16% 50%, rgba(8, 71, 247, 0.08), transparent 72%),
+    linear-gradient(135deg, #ffffff, #f3f6fc);
+  border-color: rgba(8, 71, 247, 0.25);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+}
+
+html.light .team-founder-visual {
+  background: radial-gradient(circle at 50% 62%, rgba(8, 71, 247, 0.14), transparent 70%);
+}
+
+html.light .team-founder-cutout {
+  filter: drop-shadow(0 14px 24px rgba(15, 23, 42, 0.22));
+}
+
+html.light .team-github-pill {
+  color: #0847f7;
+  background: rgba(8, 71, 247, 0.08);
+}
+
+html.light .team-github-pill:hover {
+  color: #ffffff;
+  background: #0847f7;
+}
+
+html.light .roadmap-deliverables {
+  background: #f8fafc;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
-  .bolt-tape-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .bolt-tape-grid,
+  .products-stack-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .team-grid-4,
+  .roadmap-mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2189,11 +2493,28 @@ html.light tbody tr.clickable:hover {
   }
 }
 
+@media (max-width: 780px) {
+  .team-founder-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-founder-visual {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    min-height: 240px;
+  }
+  .team-founder-cutout {
+    height: 230px;
+  }
+}
+
 @media (max-width: 640px) {
   .kpi-grid,
   .ticker-strip,
   .bolt-tape-grid,
   .products-stack-grid,
+  .products-stack-grid-3,
+  .roadmap-mini-grid,
+  .team-grid-4,
   .trust-strip,
   .stat-grid-2,
   .usecase-metrics-row {

@@ -86,6 +86,26 @@ export function ConfigModal({ network, onSave, onReset, onClose }: ConfigModalPr
           />
         </div>
 
+        <div className="field">
+          <label>Astro PoR Realm Path (Reserve Circuit Breaker)</label>
+          <input
+            className="input mono"
+            value={form.porRealm || ""}
+            onChange={(e) => setForm({ ...form, porRealm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/por"
+          />
+        </div>
+
+        <div className="field">
+          <label>Signer Registry Realm Path (Validator Onboarding)</label>
+          <input
+            className="input mono"
+            value={form.registryRealm || ""}
+            onChange={(e) => setForm({ ...form, registryRealm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/registry"
+          />
+        </div>
+
         <div className="row-gap" style={{ justifyContent: "space-between", marginTop: 14 }}>
           <button
             type="button"

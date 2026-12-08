@@ -4,6 +4,8 @@ import type {
   FeedHistoryResponse,
   NetworkConfig,
   OnChainState,
+  PoRRealmState,
+  RegistryRealmState,
   VaultState,
 } from "../types/oracle";
 
@@ -199,4 +201,22 @@ export async function fetchBoltState(net: NetworkConfig): Promise<BoltRealmState
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
   const jsonStr = await qEvalString(net, realmPath, "ExportBoltJSON()");
   return JSON.parse(jsonStr) as BoltRealmState;
+}
+
+export async function fetchPoRState(net: NetworkConfig): Promise<PoRRealmState> {
+  const realmPath =
+    net.porRealm ||
+    net.vaultRealm.replace(/\/demo_vault$/, "/por") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por";
+  const jsonStr = await qEvalString(net, realmPath, "ExportPoRJSON()");
+  return JSON.parse(jsonStr) as PoRRealmState;
+}
+
+export async function fetchRegistryState(net: NetworkConfig): Promise<RegistryRealmState> {
+  const realmPath =
+    net.registryRealm ||
+    net.vaultRealm.replace(/\/demo_vault$/, "/registry") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+  const jsonStr = await qEvalString(net, realmPath, "ExportApplicationsJSON()");
+  return JSON.parse(jsonStr) as RegistryRealmState;
 }

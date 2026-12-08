@@ -2,6 +2,7 @@ import type {
   AdenaMessage,
   AdenaProvider,
   AllBoltTicksResponse,
+  AllPoRProofsResponse,
   AllPricesResponse,
   AstroOracleConfig,
   AtomicPullCallParams,
@@ -11,8 +12,11 @@ import type {
   BoltTickFrame,
   FeedHistoryResponse,
   OnChainState,
+  PoRProofBundle,
+  PoRRealmState,
   PriceBundle,
   PullOptions,
+  RegistryRealmState,
   VaultState,
 } from "./types.js";
 
@@ -22,8 +26,11 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
   vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
   boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+  porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
+  registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
   aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
   boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
+  porUrl: "https://astro-oracle-six.vercel.app/api/por",
 };
 
 const DEFAULT_MAX_AGE_SEC = 60;
@@ -43,6 +50,7 @@ export class AstroOracleClient {
       rpcUrl: config.rpcUrl.replace(/\/+$/, ""),
       aggregatorUrl: config.aggregatorUrl ? config.aggregatorUrl.replace(/\/+$/, "") : undefined,
       boltUrl: config.boltUrl ? config.boltUrl.replace(/\/+$/, "") : undefined,
+      porUrl: config.porUrl ? config.porUrl.replace(/\/+$/, "") : undefined,
     };
     this.timeoutMs = config.requestTimeoutMs ?? 8000;
   }
@@ -225,6 +233,94 @@ export class AstroOracleClient {
     });
     es.onerror = (ev) => opts.onError?.(ev);
     return { close: () => es.close() };
+  }
+
+  /** Fetches live Proof of Reserve attestation bundles across all configured reserves. */
+  async fetchAllReserveProofs(): Promise<PoRProofBundle[]> {
+    const base = this.requirePorUrl();
+    const res = await this.fetchJson<AllPoRProofsResponse>(`${base}/v1/reserves`);
+    return Array.isArray(res.reserves) ? res.reserves : [];
+  }
+
+  /** Fetches one signed Proof of Reserve attestation bundle (`stGNOT/GNOT`, `wBTC/BTC`, etc.). */
+  async fetchReserveProof(reserveID: string): Promise<PoRProofBundle> {
+    const base = this.requirePorUrl();
+    return this.fetchJson<PoRProofBundle>(`${base}/v1/reserves/${encodeURIComponent(reserveID)}`);
+  }
+
+  /** Queries `por.ExportPoRJSON()` on Gno.land. */
+  async getPoRState(realmPath = this.config.porRealm): Promise<PoRRealmState> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: porRealm is required for getPoRState()");
+    }
+    const json = await this.qEval(realmPath, "ExportPoRJSON()");
+    return JSON.parse(json) as PoRRealmState;
+  }
+
+  /** Queries `registry.ExportApplicationsJSON()` on Gno.land. */
+  async getRegistryState(realmPath = this.config.registryRealm): Promise<RegistryRealmState> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: registryRealm is required for getRegistryState()");
+    }
+    const json = await this.qEval(realmPath, "ExportApplicationsJSON()");
+    return JSON.parse(json) as RegistryRealmState;
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `por.UpdateReservePacked`. */
+  buildPoRUpdateMessage(params: {
+    caller: string;
+    reserveID: string;
+    packedAttestations: string;
+    porRealm?: string;
+  }): AdenaMessage {
+    const pkgPath = params.porRealm ?? this.config.porRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: porRealm is not configured");
+    }
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: pkgPath,
+        func: "UpdateReservePacked",
+        args: [params.reserveID, params.packedAttestations],
+      },
+    };
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `registry.ApplyAsSigner`. */
+  buildSignerApplyMessage(params: {
+    caller: string;
+    pubKeyHex: string;
+    moniker: string;
+    organization: string;
+    region: string;
+    contact: string;
+    infraSpec: string;
+    registryRealm?: string;
+  }): AdenaMessage {
+    const pkgPath = params.registryRealm ?? this.config.registryRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: registryRealm is not configured");
+    }
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: "",
+        pkg_path: pkgPath,
+        func: "ApplyAsSigner",
+        args: [
+          params.pubKeyHex,
+          params.moniker,
+          params.organization,
+          params.region,
+          params.contact,
+          params.infraSpec,
+        ],
+      },
+    };
   }
 
   /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder`. */
@@ -428,6 +524,13 @@ export class AstroOracleClient {
       return this.config.aggregatorUrl;
     }
     throw new Error("AstroOracleClient: boltUrl is required for Bolt stream calls");
+  }
+
+  private requirePorUrl(): string {
+    if (this.config.porUrl) {
+      return this.config.porUrl;
+    }
+    throw new Error("AstroOracleClient: porUrl is required for Proof of Reserve API calls");
   }
 
   private async abciQuery(path: string, data: string): Promise<string> {

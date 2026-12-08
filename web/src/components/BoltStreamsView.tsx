@@ -51,7 +51,7 @@ interface BoltStreamsViewProps {
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
-const DEFAULT_FEEDS = ["BTC/USD", "ETH/USD", "SOL/USD", "ATOM/USD", "GNOT/USD"];
+const DEFAULT_FEEDS = ["BTC/USD", "ETH/USD", "GNOT/USD", "ATOM/USD", "USDC/USD"];
 const LEVERAGE_PRESETS = [
   { label: "1x", bps: 10000 },
   { label: "5x", bps: 50000 },

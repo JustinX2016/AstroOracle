@@ -1,0 +1,238 @@
+import type { ActiveTab } from "../types/oracle";
+
+export type PhaseStatus = "completed" | "upcoming";
+
+export interface RoadmapPhase {
+  id: string;
+  phase: string;
+  title: string;
+  quarter: string;
+  status: PhaseStatus;
+  statusLabel: string;
+  summary: string;
+  deliverables: string[];
+  onyxProof?: string;
+  actionTab?: ActiveTab;
+  actionLabel?: string;
+}
+
+export interface CompactRoadmapMilestone {
+  phaseRange: string;
+  title: string;
+  status: PhaseStatus;
+  badge: string;
+  summary: string;
+}
+
+export const COMPACT_ROADMAP: CompactRoadmapMilestone[] = [
+  {
+    phaseRange: "Phases A – C",
+    title: "Core Oracle & Security Foundation",
+    status: "completed",
+    badge: "COMPLETED",
+    summary:
+      "GnoVM native Ed25519 quorum verifier, bounded RingBuffer storage, GnoSwap CLMM TWAP guard, 2-step Admin/Guardian RBAC & 4.14M+ fuzz runs.",
+  },
+  {
+    phaseRange: "Phases D – E",
+    title: "Onyx Live + Edge Pull & Scheduled Relayer",
+    status: "completed",
+    badge: "LIVE ON ONYX",
+    summary:
+      "Full suite deployed on Onyx (`onyx-1`), GitHub CI/CD, 24/7 Vercel Scheduled Push Relayer, `/api/pull` Edge API & institutional Web Terminal.",
+  },
+  {
+    phaseRange: "Phases F – G",
+    title: "Astro Bolt Streams, PoR & Signer Portal",
+    status: "completed",
+    badge: "NEWLY LAUNCHED",
+    summary:
+      "`r/astrooracle/bolt` 2-phase Perp Commit-Reveal, Go WS/SSE gateway, `r/astrooracle/por` Mint-Guard, and `r/astrooracle/registry` onboarding.",
+  },
+  {
+    phaseRange: "Phases H – J",
+    title: "OEV Auctions, Threshold VRF & Mainnet Mesh",
+    status: "upcoming",
+    badge: "NEXT MILESTONES",
+    summary:
+      "3-of-5 -> 5-of-9 multi-operator decentralized quorum, Astro Atom liquidation OEV auctions, Astro VRF & conditional Realm Automation.",
+  },
+];
+
+export const ROADMAP_PHASES: RoadmapPhase[] = [
+  {
+    id: "phase-a",
+    phase: "Phase A",
+    title: "GnoVM Core Contracts & Overflow-Safe Math",
+    quarter: "Core Protocol",
+    status: "completed",
+    statusLabel: "LIVE ON ONYX",
+    summary:
+      "Built modular Gno packages with zero external dependencies: canonical binary payload codecs, 128-bit U128 arithmetic, bounded RingBuffer storage, and Ed25519 M-of-N verification.",
+    deliverables: [
+      "p/astrooracle/types: ASTRO_ORACLE_V1 domain-separated SHA-256 codec & MulDiv64",
+      "p/astrooracle/ringbuf: Fixed-capacity circular history eliminating unbounded AVL bloat",
+      "p/astrooracle/verifier: Anti-replay, spread bounds & deterministic median quorum",
+    ],
+    onyxProof: "Deployed at #1,687,276 – #1,687,290",
+    actionTab: "developers",
+    actionLabel: "Inspect Contracts",
+  },
+  {
+    id: "phase-b",
+    phase: "Phase B",
+    title: "DEX Sanity Protection & Two-Step Governance",
+    quarter: "Security Hardening",
+    status: "completed",
+    statusLabel: "LIVE ON ONYX",
+    summary:
+      "Added dual-source validation anchoring off-chain CEX medians against on-chain GnoSwap v3 CLMM pool TWAP ticks with ProposeAdmin -> AcceptAdmin governance.",
+    deliverables: [
+      "p/astrooracle/gnoswap_twap: Pure integer 1.0001^tick math & harmonic liquidity guard",
+      "Emergency Guardian pause isolation separate from full Admin authority",
+      "r/astrooracle/demo_vault: Atomic EvaluatePositionWithPull reference consumer",
+    ],
+    onyxProof: "demo_vault verified at 30.99M gas (76 B delta)",
+    actionTab: "governance",
+    actionLabel: "Open Governance",
+  },
+  {
+    id: "phase-c",
+    phase: "Phase C",
+    title: "Go Off-Chain Engine, Fuzzing & TypeScript SDK",
+    quarter: "Off-Chain & Audit",
+    status: "completed",
+    statusLabel: "VERIFIED",
+    summary:
+      "Implemented multi-venue Go fetcher (8 CEX venues), independent signer daemon, gas-calibrated batch relayer, and zero-dependency @astrooracle/sdk.",
+    deliverables: [
+      "4.14M+ Go Fuzz Executions with zero panics or memory issues",
+      "Batch Push Relayer achieving 63.5% gas cost optimization on 5 feeds",
+      "@astrooracle/sdk with Adena Wallet & TM2 ABCI client helpers",
+    ],
+    actionTab: "developers",
+    actionLabel: "View SDK Docs",
+  },
+  {
+    id: "phase-d",
+    phase: "Phase D",
+    title: "GitHub Open Source Release & Automated CI/CD",
+    quarter: "Quality Gates",
+    status: "completed",
+    statusLabel: "ACTIVE",
+    summary:
+      "Public release with GnoVM regression tests, Go race & fuzz checks, TypeScript SDK build matrix, and zero-vulnerability npm audits.",
+    deliverables: [
+      "Cross-runtime test suite: GnoVM, Go (CGO-free), Node ESM & Vite",
+      "Static security checks, strict API TypeScript checking & Secret scanning",
+      "Deterministic vector parity shared across Go, TypeScript & Gno",
+    ],
+    actionTab: "signers",
+    actionLabel: "Inspect Quorum",
+  },
+  {
+    id: "phase-e",
+    phase: "Phase E",
+    title: "Onyx Testnet Deployment & Serverless Edge Stack",
+    quarter: "Edge Infrastructure",
+    status: "completed",
+    statusLabel: "LIVE ON ONYX",
+    summary:
+      "Launched serverless Vercel Edge Pull-API (/api/pull), Scheduled 24/7 Heartbeat Relayer (/api/relayer), and live institutional dashboard.",
+    deliverables: [
+      "Live /api/pull/v1/prices signing 5 Onyx pairs with 3-of-3 Ed25519 quorum",
+      "Automated 15-minute cron relayer keeping baseline feeds fresh on Onyx",
+      "Interactive Markets, Pull Vault Simulator & GnoRPC ABCI proxy",
+    ],
+    onyxProof: "https://astro-oracle-six.vercel.app/api/pull/health",
+    actionTab: "pull",
+    actionLabel: "Try Pull Vault",
+  },
+  {
+    id: "phase-f",
+    phase: "Phase F",
+    title: "Astro Bolt High-Frequency Streams for AstroDex",
+    quarter: "Perps & Streams",
+    status: "completed",
+    statusLabel: "LIVE ON ONYX",
+    summary:
+      "Shipped sub-second signed streaming gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with 2-phase Perp Commit -> Reveal settlement.",
+    deliverables: [
+      "r/astrooracle/bolt deployed at Height 1,703,492 with causal CommitPerpOrder -> SettlePerpOrderWithBolt",
+      "Live verified Onyx settlement TX #1 (BTC/USD LONG $1,000 filled at $46,918.20)",
+      "Go astro-bolt WebSocket multiplexer & Vercel /api/bolt/v1/stream SSE relay",
+    ],
+    onyxProof: "Bolt realm live @ Height 1,703,492 · Fill #1 @ 1,703,524",
+    actionTab: "bolt",
+    actionLabel: "Open Bolt Streams",
+  },
+  {
+    id: "phase-g",
+    phase: "Phase G",
+    title: "Astro Proof of Reserve (PoR) & Signer Onboarding",
+    quarter: "RWA & Validator Mesh",
+    status: "completed",
+    statusLabel: "LIVE ON ONYX",
+    summary:
+      "Launched verifiable M-of-N collateral reserve attestations with automated Pre-Mint Circuit Breakers plus on-chain validator registration.",
+    deliverables: [
+      "r/astrooracle/por live at Height 1,705,973 protecting stGNOT, wBTC, wUSDC & USTB-RWA",
+      "r/astrooracle/registry live at Height 1,705,974 for decentralized Signer onboarding",
+      "Serverless /api/por/v1/reserves endpoint signing live ASTRO_POR_V1 bundles",
+    ],
+    onyxProof: "PoR @ #1,705,973 · Registry @ #1,705,974",
+    actionTab: "por",
+    actionLabel: "Open PoR Monitor",
+  },
+  {
+    id: "phase-h",
+    phase: "Phase H",
+    title: "3-of-5 -> 5-of-9 Independent Validator Expansion",
+    quarter: "Q1 Milestone",
+    status: "upcoming",
+    statusLabel: "IN RECRUITMENT",
+    summary:
+      "Expand active Ed25519 committee across independent ecosystem validator teams with automated slashing-free reputation & uptime telemetry.",
+    deliverables: [
+      "Onboard external community operators through Become a Signer portal",
+      "Regional failover mesh (ap-southeast, eu-central, us-east)",
+      "One-command Docker + systemd HSM key isolation onboarding kit",
+    ],
+    actionTab: "become-signer",
+    actionLabel: "Apply as Signer",
+  },
+  {
+    id: "phase-i",
+    phase: "Phase I",
+    title: "Astro Atom (OEV Auction) & Keeper Automation",
+    quarter: "Q2 Milestone",
+    status: "upcoming",
+    statusLabel: "ROADMAP",
+    summary:
+      "Capture liquidation Extractable Value via sealed-bid 1-block searcher auctions and generalize upkeep keepers for DEX limit orders and vaults.",
+    deliverables: [
+      "r/astrooracle/oev_auction returning 60–80% OEV rebates directly to Lending pools",
+      "r/astrooracle/keepers evaluating CheckUpkeep() predicates over vm/qeval",
+      "Sub-second OEV bundle builder for liquidators & searcher bots",
+    ],
+    actionTab: "products",
+    actionLabel: "Inspect Architecture",
+  },
+  {
+    id: "phase-j",
+    phase: "Phase J",
+    title: "Astro VRF, Astro Functions & Gno.land Mainnet",
+    quarter: "Mainnet Release",
+    status: "upcoming",
+    statusLabel: "ROADMAP",
+    summary:
+      "Deliver verifiable threshold randomness (Astro VRF), sandboxed HTTPS JSON attestations (Astro Functions), external audit sign-off, and Gno Mainnet launch.",
+    deliverables: [
+      "r/astrooracle/vrf request-callback randomness for Gno Gaming & NFTs",
+      "r/astrooracle/functions consensus Web2 JSON attestations",
+      "Independent smart contract audit & Gno.land Mainnet genesis deployment",
+    ],
+    actionTab: "products",
+    actionLabel: "Explore Full Suite",
+  },
+];

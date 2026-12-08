@@ -10,8 +10,11 @@ export interface NetworkConfig {
   oracleRealm: string;
   vaultRealm: string;
   boltRealm?: string;
+  porRealm?: string;
+  registryRealm?: string;
   aggregatorUrl: string;
   boltUrl?: string;
+  porUrl?: string;
 }
 
 export interface NetworkPresetsFile {
@@ -145,10 +148,14 @@ export interface AdenaAccount {
 export type ActiveTab =
   | "home"
   | "products"
+  | "product-detail"
+  | "roadmap"
   | "feeds"
   | "bolt"
+  | "por"
   | "pull"
   | "signers"
+  | "become-signer"
   | "governance"
   | "developers";
 
@@ -212,6 +219,98 @@ export interface BoltHealth {
   bolt_realm: string;
   threshold: number;
   allowed_signers: number;
+}
+
+export interface SignedPoRAttestation {
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  timestamp: number;
+  pub_key_hex: string;
+  signature_hex: string;
+}
+
+export interface PoRProofBundle {
+  reserve_id: string;
+  asset_symbol: string;
+  custodian: string;
+  asset_type: "LST" | "BRIDGED" | "STABLECOIN" | "RWA";
+  decimals: number;
+  auditor_note?: string;
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  backing_ratio_bps: number;
+  timestamp: number;
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  attestations: SignedPoRAttestation[];
+  packed_attestations: string;
+}
+
+export interface PoRReserveState {
+  reserve_id: string;
+  asset_symbol: string;
+  custodian: string;
+  asset_type: string;
+  decimals: number;
+  min_backing_bps: number;
+  max_age_sec: number;
+  mint_cap_scaled: number;
+  manual_paused: boolean;
+  auto_paused: boolean;
+  mint_allowed: boolean;
+  has_attestation: boolean;
+  reserves_scaled: number;
+  liabilities_scaled: number;
+  nav_scaled: number;
+  backing_ratio_bps: number;
+  timestamp: number;
+  block_height: number;
+  round_id: number;
+  signer_count: number;
+}
+
+export interface PoRRealmState {
+  chain_id: string;
+  block_height: number;
+  block_time: number;
+  threshold: number;
+  signer_count: number;
+  reserves: PoRReserveState[];
+}
+
+export interface PoRHealth {
+  status: string;
+  mode: string;
+  chain_id: string;
+  realm_path: string;
+  por_realm: string;
+  registry_realm: string;
+  threshold: number;
+  allowed_signers: number;
+}
+
+export interface SignerApplication {
+  id: number;
+  applicant: string;
+  pub_key_hex: string;
+  moniker: string;
+  organization: string;
+  region: string;
+  contact: string;
+  infra_spec: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  review_note: string;
+  applied_height: number;
+  applied_time: number;
+}
+
+export interface RegistryRealmState {
+  total_applications: number;
+  admin: string;
+  applications: SignerApplication[];
 }
 
 export interface ToastMessage {

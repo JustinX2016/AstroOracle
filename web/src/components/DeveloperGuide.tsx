@@ -20,6 +20,24 @@ const LIVE_CONTRACTS = [
     gas: "33,553,690",
   },
   {
+    name: "bolt (Astro Bolt Perp Realm)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+    height: "1,703,492",
+    gas: "15,252,495",
+  },
+  {
+    name: "por (Proof of Reserve Realm)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
+    height: "1,705,973",
+    gas: "24,287,273",
+  },
+  {
+    name: "registry (Signer Onboarding)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
+    height: "1,705,974",
+    gas: "10,812,690",
+  },
+  {
     name: "demo_vault (Consumer Realm)",
     path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
     height: "1,687,291",

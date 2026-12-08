@@ -88,6 +88,29 @@ test("AstroOracleClient fetches fresh bundles, queries Onyx ABCI, and builds Ade
       );
       return;
     }
+    if (req.url === "/v1/reserves/stGNOT%2FGNOT") {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          reserve_id: "stGNOT/GNOT",
+          asset_symbol: "stGNOT",
+          custodian: "AstroStake Validator Escrow",
+          asset_type: "LST",
+          decimals: 6,
+          reserves_scaled: 12485000000000,
+          liabilities_scaled: 12260000000000,
+          nav_scaled: 101835236,
+          backing_ratio_bps: 10183,
+          timestamp: nowSec,
+          threshold: 3,
+          signer_count: 3,
+          quorum_met: true,
+          attestations: [],
+          packed_attestations: "12485000000000|12260000000000|101835236|1700000000|aa|bb",
+        })
+      );
+      return;
+    }
     if (req.method === "POST" && req.url === "/") {
       const stateJson = JSON.stringify({
         chain_id: "onyx-1",
@@ -132,7 +155,30 @@ test("AstroOracleClient fetches fresh bundles, queries Onyx ABCI, and builds Ade
       rpcUrl: baseUrl,
       aggregatorUrl: baseUrl,
       boltUrl: baseUrl,
+      porUrl: baseUrl,
     });
+
+    const porProof = await client.fetchReserveProof("stGNOT/GNOT");
+    assert.equal(porProof.reserve_id, "stGNOT/GNOT");
+    assert.equal(porProof.backing_ratio_bps, 10183);
+
+    const porMsg = client.buildPoRUpdateMessage({
+      caller: "g1user",
+      reserveID: porProof.reserve_id,
+      packedAttestations: porProof.packed_attestations,
+    });
+    assert.equal(porMsg.value.func, "UpdateReservePacked");
+
+    const applyMsg = client.buildSignerApplyMessage({
+      caller: "g1user",
+      pubKeyHex: "aa".repeat(32),
+      moniker: "node-1",
+      organization: "AstroLab",
+      region: "ap-southeast-1",
+      contact: "@justinx",
+      infraSpec: "4vCPU/8GB",
+    });
+    assert.equal(applyMsg.value.func, "ApplyAsSigner");
 
     const boltTick = await client.fetchBoltTick("BTC/USD");
     assert.equal(boltTick.feed_id, "BTC/USD");

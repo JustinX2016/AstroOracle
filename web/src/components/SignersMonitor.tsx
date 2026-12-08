@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { Activity, ChevronDown, Copy, Key, ShieldCheck } from "lucide-react";
+import { Activity, ChevronDown, Copy, Key, ShieldCheck, UserPlus } from "lucide-react";
 import { copyToClipboard, formatFixed, truncateMiddle } from "../lib/format";
-import type { AggregatorBundle, AggregatorHealth, OnChainState, ParsedMetrics } from "../types/oracle";
+import type { ActiveTab, AggregatorBundle, AggregatorHealth, OnChainState, ParsedMetrics } from "../types/oracle";
 
 interface SignersMonitorProps {
   onChainState: OnChainState | null;
   aggHealth: AggregatorHealth | null;
   bundles: AggregatorBundle[];
   metrics: ParsedMetrics | null;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
-export function SignersMonitor({ onChainState, aggHealth, bundles, metrics }: SignersMonitorProps) {
+export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNavigateTab }: SignersMonitorProps) {
   const [showRawMetrics, setShowRawMetrics] = useState(false);
 
   const onChainSigners = onChainState?.signers ?? [];
@@ -35,9 +36,20 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics }: Si
             Independent signers produce canonical SHA256 domain-separated signatures verified natively in GnoVM.
           </div>
         </div>
-        <span className="badge badge-info mono">
-          Quorum {threshold} of {totalSigners} ({pct}%)
-        </span>
+        <div className="row-gap">
+          <span className="badge badge-info mono">
+            Quorum {threshold} of {totalSigners} ({pct}%)
+          </span>
+          {onNavigateTab && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onNavigateTab("become-signer")}
+            >
+              <UserPlus size={13} /> Apply as Signer
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Quorum Progress Card */}

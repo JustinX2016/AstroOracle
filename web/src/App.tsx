@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { BecomeSignerPage } from "./components/BecomeSignerPage";
 import { BoltStreamsView } from "./components/BoltStreamsView";
 import { ConfigModal } from "./components/ConfigModal";
 import { DeveloperGuide } from "./components/DeveloperGuide";
@@ -7,14 +8,24 @@ import { FeedsDashboard } from "./components/FeedsDashboard";
 import { GovernancePanel } from "./components/GovernancePanel";
 import { Header } from "./components/Header";
 import { LandingHome } from "./components/LandingHome";
+import { ProductDetailView } from "./components/ProductDetailView";
 import { ProductsPage } from "./components/ProductsPage";
+import { ProofOfReserveView } from "./components/ProofOfReserveView";
 import { PullVaultPlayground } from "./components/PullVaultPlayground";
+import { RoadmapPage } from "./components/RoadmapPage";
 import { Sidebar } from "./components/Sidebar";
 import { SignersMonitor } from "./components/SignersMonitor";
 import { ToastStack } from "./components/Toast";
 import { callRealmViaAdena, connectAdena, isAdenaInstalled, switchAdenaNetwork } from "./lib/adena";
 import { fetchAggregatorHealth, fetchAggregatorMetrics, fetchAggregatorPrices } from "./lib/aggregator";
-import { fetchBoltState, fetchChainStatus, fetchOracleState, fetchVaultState } from "./lib/gnoRpc";
+import {
+  fetchBoltState,
+  fetchChainStatus,
+  fetchOracleState,
+  fetchPoRState,
+  fetchRegistryState,
+  fetchVaultState,
+} from "./lib/gnoRpc";
 import type {
   ActiveTab,
   AdenaAccount,
@@ -27,15 +38,21 @@ import type {
   NetworkPresetsFile,
   OnChainState,
   ParsedMetrics,
+  PoRHealth,
+  PoRRealmState,
+  RegistryRealmState,
   ToastMessage,
   VaultState,
 } from "./types/oracle";
 
 const ENV_AGG_URL = import.meta.env.VITE_AGGREGATOR_URL?.trim();
 const ENV_BOLT_URL = import.meta.env.VITE_BOLT_URL?.trim();
+const ENV_POR_URL = import.meta.env.VITE_POR_URL?.trim();
 const ENV_ORACLE_REALM = import.meta.env.VITE_ORACLE_REALM?.trim();
 const ENV_VAULT_REALM = import.meta.env.VITE_VAULT_REALM?.trim();
 const ENV_BOLT_REALM = import.meta.env.VITE_BOLT_REALM?.trim();
+const ENV_POR_REALM = import.meta.env.VITE_POR_REALM?.trim();
+const ENV_REGISTRY_REALM = import.meta.env.VITE_REGISTRY_REALM?.trim();
 
 function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
   return list.map((n) => {
@@ -45,8 +62,11 @@ function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
       oracleRealm: ENV_ORACLE_REALM || n.oracleRealm,
       vaultRealm: ENV_VAULT_REALM || n.vaultRealm,
       boltRealm: ENV_BOLT_REALM || n.boltRealm,
+      porRealm: ENV_POR_REALM || n.porRealm,
+      registryRealm: ENV_REGISTRY_REALM || n.registryRealm,
       aggregatorUrl: ENV_AGG_URL || n.aggregatorUrl,
       boltUrl: ENV_BOLT_URL || n.boltUrl,
+      porUrl: ENV_POR_URL || n.porUrl,
     };
   });
 }
@@ -64,8 +84,11 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
     vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
     boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+    porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
+    registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
     aggregatorUrl: "/api/pull",
     boltUrl: "/api/bolt",
+    porUrl: "/api/por",
   },
   {
     id: "local",
@@ -79,12 +102,15 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     oracleRealm: "gno.land/r/astrooracle/oracle",
     vaultRealm: "gno.land/r/astrooracle/demo_vault",
     boltRealm: "gno.land/r/astrooracle/bolt",
+    porRealm: "gno.land/r/astrooracle/por",
+    registryRealm: "gno.land/r/astrooracle/registry",
     aggregatorUrl: "http://127.0.0.1:8080",
     boltUrl: "http://127.0.0.1:8090",
+    porUrl: "/api/por",
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v4";
+const STORAGE_KEY = "astrooracle_network_overrides_v5";
 const THEME_STORAGE_KEY = "astrooracle_theme";
 
 async function fetchBoltHealthSafe(boltUrl?: string): Promise<BoltHealth | null> {
@@ -96,11 +122,21 @@ async function fetchBoltHealthSafe(boltUrl?: string): Promise<BoltHealth | null>
   return (await resp.json()) as BoltHealth;
 }
 
+async function fetchPoRHealthSafe(porUrl?: string): Promise<PoRHealth | null> {
+  const base = (porUrl || "/api/por").replace(/\/+$/, "");
+  const resp = await fetch(`${base}/health`);
+  if (!resp.ok) {
+    throw new Error(`PoR health HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as PoRHealth;
+}
+
 export function App() {
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
   const [activeNetId, setActiveNetId] = useState<string>("onyx");
   const [activeTab, setActiveTab] = useState<ActiveTab>("home");
   const [selectedFeedId, setSelectedFeedId] = useState<string>("GNOT/USD");
+  const [selectedProductId, setSelectedProductId] = useState<string>("astro-pull");
   const [configOpen, setConfigOpen] = useState(false);
 
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
@@ -109,6 +145,9 @@ export function App() {
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [boltState, setBoltState] = useState<BoltRealmState | null>(null);
   const [boltHealth, setBoltHealth] = useState<BoltHealth | null>(null);
+  const [porState, setPoRState] = useState<PoRRealmState | null>(null);
+  const [porHealth, setPoRHealth] = useState<PoRHealth | null>(null);
+  const [registryState, setRegistryState] = useState<RegistryRealmState | null>(null);
 
   const [aggHealth, setAggHealth] = useState<AggregatorHealth | null>(null);
   const [bundles, setBundles] = useState<AggregatorBundle[]>([]);
@@ -189,17 +228,31 @@ export function App() {
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [statusRes, oracleRes, vaultRes, boltRes, boltHealthRes, healthRes, pricesRes, metricsRes] =
-        await Promise.allSettled([
-          fetchChainStatus(activeNetwork),
-          fetchOracleState(activeNetwork),
-          fetchVaultState(activeNetwork),
-          fetchBoltState(activeNetwork),
-          fetchBoltHealthSafe(activeNetwork.boltUrl),
-          fetchAggregatorHealth(activeNetwork.aggregatorUrl),
-          fetchAggregatorPrices(activeNetwork.aggregatorUrl),
-          fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
-        ]);
+      const [
+        statusRes,
+        oracleRes,
+        vaultRes,
+        boltRes,
+        boltHealthRes,
+        porRes,
+        porHealthRes,
+        registryRes,
+        healthRes,
+        pricesRes,
+        metricsRes,
+      ] = await Promise.allSettled([
+        fetchChainStatus(activeNetwork),
+        fetchOracleState(activeNetwork),
+        fetchVaultState(activeNetwork),
+        fetchBoltState(activeNetwork),
+        fetchBoltHealthSafe(activeNetwork.boltUrl),
+        fetchPoRState(activeNetwork),
+        fetchPoRHealthSafe(activeNetwork.porUrl),
+        fetchRegistryState(activeNetwork),
+        fetchAggregatorHealth(activeNetwork.aggregatorUrl),
+        fetchAggregatorPrices(activeNetwork.aggregatorUrl),
+        fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
+      ]);
 
       setChainStatus(statusRes.status === "fulfilled" ? statusRes.value : null);
 
@@ -215,6 +268,9 @@ export function App() {
       setVaultState(vaultRes.status === "fulfilled" ? vaultRes.value : null);
       setBoltState(boltRes.status === "fulfilled" ? boltRes.value : null);
       setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
+      setPoRState(porRes.status === "fulfilled" ? porRes.value : null);
+      setPoRHealth(porHealthRes.status === "fulfilled" ? porHealthRes.value : null);
+      setRegistryState(registryRes.status === "fulfilled" ? registryRes.value : null);
       setAggHealth(healthRes.status === "fulfilled" ? healthRes.value : null);
       setBundles(pricesRes.status === "fulfilled" ? pricesRes.value.feeds : []);
       setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value : null);
@@ -377,12 +433,80 @@ export function App() {
     );
   };
 
+  const resolvedPoRRealm =
+    activeNetwork.porRealm ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por";
+
+  const resolvedRegistryRealm =
+    activeNetwork.registryRealm ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+
+  const openProductDetail = (productId: string) => {
+    setSelectedProductId(productId);
+    setActiveTab("product-detail");
+    setMobileNavOpen(false);
+  };
+
   const handleBoltCancel = async (orderID: string) => {
     await handleCallRealm(
       resolvedBoltRealm,
       "CancelExpiredOrder",
       [orderID],
       `Cancel Bolt #${orderID}`
+    );
+  };
+
+  const handlePushPoRProof = async (reserveID: string, packedAttestations: string) => {
+    await handleCallRealm(
+      resolvedPoRRealm,
+      "UpdateReservePacked",
+      [reserveID, packedAttestations],
+      `Push PoR ${reserveID}`
+    );
+  };
+
+  const handleApplyAsSigner = async (params: {
+    pubKeyHex: string;
+    moniker: string;
+    organization: string;
+    region: string;
+    contact: string;
+    infraSpec: string;
+  }) => {
+    await handleCallRealm(
+      resolvedRegistryRealm,
+      "ApplyAsSigner",
+      [
+        params.pubKeyHex,
+        params.moniker,
+        params.organization,
+        params.region,
+        params.contact,
+        params.infraSpec,
+      ],
+      `Apply Signer ${params.moniker}`
+    );
+  };
+
+  const handleReviewApplication = async (
+    pubKeyHex: string,
+    status: "APPROVED" | "REJECTED",
+    note: string
+  ) => {
+    await handleCallRealm(
+      resolvedRegistryRealm,
+      "ReviewApplication",
+      [pubKeyHex, status, note],
+      `Review ${status}`
+    );
+  };
+
+  const handleAddOracleSigner = async (pubKeyHex: string, label: string) => {
+    await handleCallRealm(
+      activeNetwork.oracleRealm,
+      "AddSigner",
+      [pubKeyHex, label],
+      `Add Signer ${label}`
     );
   };
 
@@ -441,6 +565,7 @@ export function App() {
                     aggHealth={aggHealth}
                     bundles={bundles}
                     onNavigateTab={setActiveTab}
+                    onOpenProductDetail={openProductDetail}
                     onSelectFeedAndOpen={(fid) => {
                       setSelectedFeedId(fid);
                       setActiveTab("feeds");
@@ -455,9 +580,22 @@ export function App() {
                     aggHealth={aggHealth}
                     onChainState={onChainState}
                     onNavigateTab={setActiveTab}
+                    onOpenProductDetail={openProductDetail}
                     onNotify={notify}
                   />
                 )}
+
+                {activeTab === "product-detail" && (
+                  <ProductDetailView
+                    productId={selectedProductId}
+                    network={activeNetwork}
+                    onSelectProduct={setSelectedProductId}
+                    onNavigateTab={setActiveTab}
+                    onNotify={notify}
+                  />
+                )}
+
+                {activeTab === "roadmap" && <RoadmapPage onNavigateTab={setActiveTab} />}
 
                 {activeTab === "feeds" && (
                   <FeedsDashboard
@@ -489,6 +627,16 @@ export function App() {
                   />
                 )}
 
+                {activeTab === "por" && (
+                  <ProofOfReserveView
+                    network={activeNetwork}
+                    porState={porState}
+                    porHealth={porHealth}
+                    onPushPoRProof={handlePushPoRProof}
+                    onNotify={notify}
+                  />
+                )}
+
                 {activeTab === "pull" && (
                   <PullVaultPlayground
                     network={activeNetwork}
@@ -505,6 +653,20 @@ export function App() {
                     aggHealth={aggHealth}
                     bundles={bundles}
                     metrics={metrics}
+                    onNavigateTab={setActiveTab}
+                  />
+                )}
+
+                {activeTab === "become-signer" && (
+                  <BecomeSignerPage
+                    network={activeNetwork}
+                    onChainState={onChainState}
+                    registryState={registryState}
+                    account={account}
+                    onApplyAsSigner={handleApplyAsSigner}
+                    onReviewApplication={handleReviewApplication}
+                    onAddOracleSigner={handleAddOracleSigner}
+                    onNotify={notify}
                   />
                 )}
 
