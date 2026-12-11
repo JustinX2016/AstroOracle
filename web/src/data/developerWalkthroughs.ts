@@ -194,12 +194,12 @@ export const USER_TRACKS: WalkthroughTrack[] = [
           en: [
             "Click 'Connect Adena' in the top-right navigation bar of astroteam.site.",
             "Approve the connection popup inside Adena.",
-            "If prompted to add or switch network, approve onyx-1 (RPC: https://rpc.onyx.gno.land:443).",
+            "If prompted to add or switch network, approve onyx-1 (RPC: https://rpc.onyx.testnets.gno.land:443).",
           ],
           vi: [
             "Nhấn nút 'Connect Adena' ở góc trên bên phải thanh điều hướng của astroteam.site.",
             "Chấp nhận cửa sổ xác nhận kết nối trên ví Adena.",
-            "Nếu ví hỏi thêm/chuyển mạng sang onyx-1 (RPC: https://rpc.onyx.gno.land:443), hãy bấm Approve.",
+            "Nếu ví hỏi thêm/chuyển mạng sang onyx-1 (RPC: https://rpc.onyx.testnets.gno.land:443), hãy bấm Approve.",
           ],
         },
         expectedOutcome: {
@@ -649,7 +649,7 @@ func ExecuteWithPullPrice(cur realm, feedID string, packedObs string) (int64, er
         codeLanguage: "bash",
         codeLabel: { en: "Terminal", vi: "Terminal" },
         code: `cd gno && gno test -v ./...
-gnokey maketx addpkg -pkgpath gno.land/r/your/protocol -pkgdir ./r/your_protocol -chainid onyx-1 -remote https://rpc.onyx.gno.land:443 yourkey`,
+gnokey maketx addpkg -pkgpath gno.land/r/your/protocol -pkgdir ./r/your_protocol -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 yourkey`,
         expectedOutcome: {
           en: "Your realm compiles deterministically and settles trades or vault updates atomically using Pull prices.",
           vi: "Realm của bạn biên dịch an toàn và đọc/ghi giá Pull chính xác trong 1 giao dịch.",
@@ -705,7 +705,7 @@ gnokey maketx addpkg -pkgpath gno.land/r/your/protocol -pkgdir ./r/your_protocol
 
 const astro = AstroOracleClient.forOnyx({
   rpcUrl: "https://www.astroteam.site/api/pull/v1/rpc",
-  rpcUrls: ["https://rpc.onyx.gno.land:443"],
+  rpcUrls: ["https://rpc.onyx.testnets.gno.land:443"],
   aggregatorUrl: "https://www.astroteam.site/api/pull",
   boltUrl: "https://bolt.astroteam.site",
 });
@@ -1032,8 +1032,8 @@ export const FAQ_ITEMS: FaqItem[] = [
       vi: "Ví Adena báo lỗi sai mạng hoặc giao dịch thất bại thì xử lý thế nào?",
     },
     answer: {
-      en: "Open Adena -> Settings -> Networks and confirm you are on onyx-1 (RPC: https://rpc.onyx.gno.land:443). Make sure you hold at least 0.1 GNOT for gas and refresh the page after switching networks.",
-      vi: "Mở ví Adena -> Cài đặt -> Mạng (Networks) và chắc chắn bạn đang chọn onyx-1 (RPC: https://rpc.onyx.gno.land:443). Đảm bảo ví có ít nhất 0.1 GNOT để trả gas và tải lại trang nếu vừa đổi mạng.",
+      en: "Open Adena -> Settings -> Networks and confirm you are on onyx-1 (RPC: https://rpc.onyx.testnets.gno.land:443). Make sure you hold at least 0.1 GNOT for gas and refresh the page after switching networks.",
+      vi: "Mở ví Adena -> Cài đặt -> Mạng (Networks) và chắc chắn bạn đang chọn onyx-1 (RPC: https://rpc.onyx.testnets.gno.land:443). Đảm bảo ví có ít nhất 0.1 GNOT để trả gas và tải lại trang nếu vừa đổi mạng.",
     },
   },
   {

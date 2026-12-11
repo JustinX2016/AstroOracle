@@ -1,22 +1,71 @@
 import { useState } from "react";
-import { Activity, ChevronDown, Copy, Key, ShieldCheck, UserPlus } from "lucide-react";
+import { Activity, ChevronDown, Copy, Globe, Key, Layers, ShieldCheck, UserPlus } from "lucide-react";
 import { copyToClipboard, formatFixed, truncateMiddle } from "../lib/format";
 import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
-import type { ActiveTab, AggregatorBundle, AggregatorHealth, OnChainState, ParsedMetrics } from "../types/oracle";
+import type {
+  ActiveTab,
+  AggregatorBundle,
+  AggregatorHealth,
+  OnChainState,
+  ParsedMetrics,
+  ValidatorTelemetryItem,
+  ValidatorsReport,
+} from "../types/oracle";
 
 interface SignersMonitorProps {
   onChainState: OnChainState | null;
   aggHealth: AggregatorHealth | null;
   bundles: AggregatorBundle[];
   metrics: ParsedMetrics | null;
+  validatorsReport?: ValidatorsReport | null;
   onNavigateTab?: (tab: ActiveTab) => void;
 }
 
-export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNavigateTab }: SignersMonitorProps) {
+const STANDARD_REGIONS = [
+  "ap-southeast",
+  "ap-northeast",
+  "eu-central",
+  "eu-west",
+  "us-east",
+  "us-west",
+];
+
+function sourceLabelAndBadge(source?: ValidatorTelemetryItem["source"], isIndependentFallback?: boolean): {
+  label: string;
+  badgeClass: string;
+} {
+  if (source === "federated-push") {
+    return { label: "Federated Push", badgeClass: "badge-ok" };
+  }
+  if (source === "federated-pull") {
+    return { label: "Federated Pull", badgeClass: "badge-info" };
+  }
+  if (source === "hosted-quorum") {
+    return { label: "Hosted Quorum", badgeClass: "" };
+  }
+  return isIndependentFallback
+    ? { label: "Federated Pull", badgeClass: "badge-info" }
+    : { label: "Hosted Quorum", badgeClass: "" };
+}
+
+function repColor(score: number): string {
+  if (score >= 85) return "var(--emerald)";
+  if (score >= 60) return "var(--cyan)";
+  return "var(--amber)";
+}
+
+export function SignersMonitor({
+  onChainState,
+  aggHealth,
+  bundles,
+  metrics,
+  validatorsReport,
+  onNavigateTab,
+}: SignersMonitorProps) {
   const [showRawMetrics, setShowRawMetrics] = useState(false);
 
   const onChainSigners = onChainState?.signers ?? [];
-  interface SignerTelemetry {
+  interface BundleTelemetry {
     signedCount: number;
     avgDevBps: number;
     maxDevBps: number;
@@ -27,7 +76,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
     sampleDecimals?: number;
   }
 
-  const telemetryByPub = new Map<string, SignerTelemetry>();
+  const bundleTelemetryByPub = new Map<string, BundleTelemetry>();
   const devAccByPub = new Map<string, number[]>();
   const skewAccByPub = new Map<string, { ts: number; skew: number; feed: string; price: number; decimals: number }>();
 
@@ -59,7 +108,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
     const sk = skewAccByPub.get(pub);
     const sum = devs.reduce((a, b) => a + b, 0);
     const max = devs.length > 0 ? Math.max(...devs) : 0;
-    telemetryByPub.set(pub, {
+    bundleTelemetryByPub.set(pub, {
       signedCount: devs.length,
       avgDevBps: devs.length > 0 ? Math.round(sum / devs.length) : 0,
       maxDevBps: max,
@@ -71,24 +120,52 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
     });
   }
 
-  const activeBundleSigners = new Set<string>(devAccByPub.keys());
+  const serverTelemetryByPub = new Map<string, ValidatorTelemetryItem>();
+  for (const v of validatorsReport?.validators ?? []) {
+    serverTelemetryByPub.set(v.pub_key_hex.toLowerCase(), v);
+  }
 
-  const usingPullFallback = onChainSigners.length === 0 && activeBundleSigners.size > 0;
+  const activeBundleSigners = new Set<string>(devAccByPub.keys());
+  const usingPullFallback = onChainSigners.length === 0 && (activeBundleSigners.size > 0 || serverTelemetryByPub.size > 0);
   const displaySigners =
     onChainSigners.length > 0
       ? onChainSigners
-      : Array.from(activeBundleSigners)
+      : Array.from(new Set([...activeBundleSigners, ...serverTelemetryByPub.keys()]))
           .sort()
-          .map((pub, idx) => ({
-            pub_key_hex: pub,
-            label: pub.startsWith("b71595b6") ? "AstroTeam" : `Live Signer #${idx + 1}`,
-            active: true,
-          }));
+          .map((pub, idx) => {
+            const sv = serverTelemetryByPub.get(pub);
+            return {
+              pub_key_hex: pub,
+              label: sv?.label || (pub.startsWith("b71595b6") ? "AstroTeam" : `Live Signer #${idx + 1}`),
+              active: true,
+            };
+          });
 
-  const threshold = onChainState?.threshold ?? aggHealth?.threshold ?? 3;
+  const threshold = onChainState?.threshold ?? validatorsReport?.threshold ?? aggHealth?.threshold ?? 3;
   const totalSigners =
-    onChainState?.signer_count ?? (displaySigners.length || aggHealth?.allowed_signers || 0);
+    onChainState?.signer_count ??
+    (displaySigners.length || validatorsReport?.allowed_count || aggHealth?.allowed_signers || 0);
   const pct = totalSigners > 0 ? Math.min(100, Math.round((threshold / totalSigners) * 100)) : 0;
+
+  const onlineCount =
+    validatorsReport?.online_count ??
+    displaySigners.filter((s) => (bundleTelemetryByPub.get(s.pub_key_hex.toLowerCase())?.signedCount ?? 0) > 0).length;
+  const faultTolerance = validatorsReport?.fault_tolerance ?? Math.max(0, onlineCount - threshold);
+  const independentOnline =
+    validatorsReport?.independent_online ??
+    displaySigners.filter(
+      (s) =>
+        s.pub_key_hex.toLowerCase().startsWith("b71595b6") &&
+        (bundleTelemetryByPub.get(s.pub_key_hex.toLowerCase())?.signedCount ?? 0) > 0
+    ).length;
+
+  const expansionStages = validatorsReport?.expansion.stages ?? [
+    { name: "3-of-4 Bootstrap", threshold: 3, target_n: 4, met: totalSigners >= 4 && onlineCount >= 3 },
+    { name: "3-of-5 Regional Quorum", threshold: 3, target_n: 5, met: totalSigners >= 5 && threshold >= 3 && onlineCount >= 3 },
+    { name: "5-of-9 Mainnet Mesh", threshold: 5, target_n: 9, met: totalSigners >= 9 && threshold >= 5 && onlineCount >= 5 },
+  ];
+
+  const regionCounts = validatorsReport?.region_distribution ?? {};
 
   return (
     <div>
@@ -113,6 +190,71 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
               <UserPlus size={13} /> Apply as Signer
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Phase H Expansion & Regional Failover Mesh Card */}
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="card-header">
+          <div className="card-title">
+            <Layers size={16} color="var(--brand-light)" />
+            Phase H Committee Expansion &amp; Regional Failover Mesh
+          </div>
+          <div className="row-gap" style={{ flexWrap: "wrap" }}>
+            <span className="badge badge-info mono">Fault Tolerance: f={faultTolerance}</span>
+            <span className="badge badge-ok mono">Independent Online: {independentOnline}</span>
+            <span className={`badge ${validatorsReport?.push_ingest_enabled !== false ? "badge-ok" : "badge-warn"}`}>
+              Push Ingestion: {validatorsReport?.push_ingest_enabled !== false ? "Active" : "Standby"}
+            </span>
+          </div>
+        </div>
+
+        <div className="phaseh-stage-grid">
+          {expansionStages.map((stage, idx) => {
+            const isCurrentNext = !stage.met && expansionStages.slice(0, idx).every((prev) => prev.met);
+            const progPct = Math.min(100, Math.round((totalSigners / Math.max(1, stage.target_n)) * 100));
+            return (
+              <div
+                key={stage.name}
+                className={`phaseh-stage-card ${stage.met ? "done" : isCurrentNext ? "active" : ""}`}
+              >
+                <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                  <strong style={{ fontSize: 13.5 }}>{stage.name}</strong>
+                  <span className={`badge ${stage.met ? "badge-ok" : isCurrentNext ? "badge-info" : ""}`}>
+                    {stage.met ? "MET" : isCurrentNext ? "ACTIVE TARGET" : "NEXT"}
+                  </span>
+                </div>
+                <div className="small muted mono" style={{ marginBottom: 8 }}>
+                  {Math.min(totalSigners, stage.target_n)} / {stage.target_n} nodes · M={stage.threshold}
+                </div>
+                <div className="rep-meter">
+                  <div
+                    className="rep-meter-fill"
+                    style={{
+                      width: `${progPct}%`,
+                      background: stage.met ? "var(--emerald)" : "var(--brand-light)",
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="row-gap" style={{ marginTop: 12, justifyContent: "space-between", flexWrap: "wrap" }}>
+          <span className="small muted row-gap" style={{ gap: 6 }}>
+            <Globe size={13} color="var(--cyan)" /> Regional Distribution:
+          </span>
+          <div className="phaseh-region-row">
+            {STANDARD_REGIONS.map((reg) => {
+              const cnt = regionCounts[reg] ?? 0;
+              return (
+                <span key={reg} className={`phaseh-region-chip mono ${cnt === 0 ? "needed" : ""}`}>
+                  {reg}: {cnt}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -143,7 +285,9 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
           <div className="kpi-card">
             <div className="kpi-label">On-Chain Signers</div>
             <div className="kpi-value mono">{totalSigners}</div>
-            <div className="kpi-sub">Registered in `r/oracle_v2`</div>
+            <div className="kpi-sub">
+              Registered in <code>r/oracle_v2</code>
+            </div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Valid Submissions</div>
@@ -182,24 +326,36 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
           <div className="grid-3">
             {displaySigners.map((s) => {
               const pubLower = s.pub_key_hex.toLowerCase();
-              const t = telemetryByPub.get(pubLower);
+              const t = bundleTelemetryByPub.get(pubLower);
+              const sv = serverTelemetryByPub.get(pubLower);
               const signedCount = t?.signedCount ?? 0;
-              const isIndependent =
+              const isIndependentFallback =
                 pubLower.startsWith("b71595b6") || s.label.toLowerCase() === "astroteam";
 
+              const modeBadge = sourceLabelAndBadge(sv?.source, isIndependentFallback);
+              const nodeRegion = sv?.region && sv.region !== "unreported" ? sv.region : null;
+              const repScore = sv?.reputation_score;
+              const uptimePct = sv?.uptime_pct;
+
+              const isOnline = sv ? sv.online : signedCount > 0;
               const healthBadge =
-                bundles.length === 0
+                bundles.length === 0 && !sv
                   ? { cls: "", label: "Standby" }
-                  : signedCount >= bundles.length
+                  : signedCount >= bundles.length && bundles.length > 0
                   ? { cls: "badge-ok", label: "Online · Signing" }
+                  : isOnline
+                  ? { cls: "badge-ok", label: "Online · Active" }
                   : signedCount > 0
                   ? { cls: "badge-warn", label: `Partial (${signedCount}/${bundles.length})` }
                   : { cls: "badge-err", label: "Offline" };
 
-              const skewText = t?.hasSkew
-                ? `${t.latestSkewSec >= 0 ? "+" : ""}${t.latestSkewSec}s`
-                : "—";
-              const skewWarn = Boolean(t?.hasSkew && Math.abs(t.latestSkewSec) > 5);
+              const skewVal = t?.hasSkew ? t.latestSkewSec : sv?.last_skew_sec;
+              const hasSkew = t?.hasSkew || Boolean(sv && sv.last_seen_ts > 0);
+              const skewText = hasSkew && skewVal !== undefined ? `${skewVal >= 0 ? "+" : ""}${skewVal}s` : "—";
+              const skewWarn = Boolean(hasSkew && skewVal !== undefined && Math.abs(skewVal) > 5);
+
+              const avgDev = t ? t.avgDevBps : sv?.avg_dev_bps;
+              const maxDev = t ? t.maxDevBps : sv?.max_dev_bps;
 
               return (
                 <div key={s.pub_key_hex} className="node-card">
@@ -207,12 +363,12 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                     <div className="row-gap">
                       <span
                         className={
-                          s.active && (bundles.length === 0 || signedCount > 0)
+                          s.active && (isOnline || bundles.length === 0)
                             ? "live-dot"
                             : "live-dot-off"
                         }
                       />
-                      <strong className="mono">{s.label || "signer"}</strong>
+                      <strong className="mono">{sv?.moniker || s.label || "signer"}</strong>
                     </div>
                     <span className={`badge ${s.active ? "badge-ok" : "badge-err"}`}>
                       {usingPullFallback
@@ -224,11 +380,12 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                   </div>
 
                   <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-                    <span className={`badge ${isIndependent ? "badge-info" : ""}`}>
-                      {isIndependent ? "Independent Validator" : "Serverless Quorum"}
-                    </span>
-                    {isIndependent && (
-                      <span className="mono small muted">pull.astroteam.site</span>
+                    <div className="row-gap" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <span className={`badge ${modeBadge.badgeClass}`}>{modeBadge.label}</span>
+                      {nodeRegion && <span className="badge mono">{nodeRegion}</span>}
+                    </div>
+                    {sv?.endpoint_host && (
+                      <span className="mono small muted">{sv.endpoint_host}</span>
                     )}
                   </div>
 
@@ -247,11 +404,42 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                     </div>
                   </div>
 
+                  {repScore !== undefined && (
+                    <div>
+                      <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 4 }}>
+                        <span className="small muted">Reputation (Slashing-Free)</span>
+                        <span className="mono small" style={{ fontWeight: 700, color: repColor(repScore) }}>
+                          {repScore} / 100
+                        </span>
+                      </div>
+                      <div className="rep-meter">
+                        <div
+                          className="rep-meter-fill"
+                          style={{ width: `${repScore}%`, background: repColor(repScore) }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 2 }}>
                     <div className="row-gap" style={{ justifyContent: "space-between" }}>
                       <span className="small muted">Health</span>
                       <span className={`badge ${healthBadge.cls}`}>{healthBadge.label}</span>
                     </div>
+                    {uptimePct !== undefined && (
+                      <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                        <span className="small muted">Rolling Uptime (60m)</span>
+                        <span className="mono small">{uptimePct.toFixed(1)}%</span>
+                      </div>
+                    )}
+                    {sv && (
+                      <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                        <span className="small muted">Accepted / Rejected</span>
+                        <span className="mono small">
+                          {sv.accepted_count.toLocaleString()} / {sv.rejected_count.toLocaleString()}
+                        </span>
+                      </div>
+                    )}
                     <div className="row-gap" style={{ justifyContent: "space-between" }}>
                       <span className="small muted">Feeds Signed</span>
                       <span className="mono small">
@@ -261,7 +449,9 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                     <div className="row-gap" style={{ justifyContent: "space-between" }}>
                       <span className="small muted">Median Dev (avg / max)</span>
                       <span className="mono small">
-                        {signedCount > 0 ? `${t?.avgDevBps ?? 0} / ${t?.maxDevBps ?? 0} bps` : "—"}
+                        {signedCount > 0 || (sv && sv.accepted_count > 0)
+                          ? `${avgDev ?? 0} / ${maxDev ?? 0} bps`
+                          : "—"}
                       </span>
                     </div>
                     <div className="row-gap" style={{ justifyContent: "space-between" }}>
@@ -301,7 +491,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
         <div className="card-header">
           <div className="card-title">
             <Activity size={16} color="var(--indigo)" />
-            Prometheus Feed Telemetry (`/metrics`)
+            Prometheus Feed Telemetry (<code>/metrics</code>)
           </div>
         </div>
 

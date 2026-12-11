@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"sort"
@@ -333,7 +334,10 @@ func (s *Server) SubmitObservation(feedID string, decimals uint8, obs protocol.S
 	}
 
 	pubHex := protocol.NormalizeHex(obs.PubKeyHex)
-	if !s.allowed[pubHex] {
+	s.mu.RLock()
+	isAllowed := s.allowed[pubHex]
+	s.mu.RUnlock()
+	if !isAllowed {
 		return fmt.Errorf("bolt: unauthorized signer %s", pubHex)
 	}
 
@@ -388,6 +392,10 @@ func (s *Server) TickOnce(ctx context.Context) []BoltTickFrame {
 	if maxAgeSec <= 0 {
 		maxAgeSec = 30
 	}
+
+	s.mu.RLock()
+	thresholdSnapshot := s.cfg.Threshold
+	s.mu.RUnlock()
 
 	var wg sync.WaitGroup
 	framesCh := make(chan BoltTickFrame, len(s.cfg.Feeds))
@@ -508,9 +516,9 @@ func (s *Server) TickOnce(ctx context.Context) []BoltTickFrame {
 				Timestamp:          frameTs,
 				EmittedAtMs:        emittedMs,
 				StreamSeq:          seq,
-				Threshold:          s.cfg.Threshold,
+				Threshold:          thresholdSnapshot,
 				SignerCount:        len(obs),
-				QuorumMet:          len(obs) >= s.cfg.Threshold,
+				QuorumMet:          len(obs) >= thresholdSnapshot,
 				Observations:       obs,
 				PackedObservations: packed,
 			}
@@ -715,12 +723,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	subCount := len(s.subs)
 	feedCount := len(s.latest)
 	historyFeeds := len(s.history)
+	threshold := s.cfg.Threshold
+	allowedCount := len(s.allowed)
+	localCount := len(s.cfg.SignerKeys)
 	s.mu.RUnlock()
 
 	mode := "go-bolt-ws"
-	if len(s.cfg.SignerKeys) == 0 {
+	if localCount == 0 {
 		mode = "go-bolt-federated"
-	} else if len(s.allowed) > len(s.cfg.SignerKeys) {
+	} else if allowedCount > localCount {
 		mode = "go-bolt-hybrid"
 	}
 
@@ -732,15 +743,79 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"realm_path":      s.cfg.RealmPath,
 		"bolt_realm":      s.cfg.BoltRealm,
 		"interval_ms":     s.cfg.Interval.Milliseconds(),
-		"threshold":       s.cfg.Threshold,
-		"allowed_signers": len(s.allowed),
-		"local_signers":   len(s.cfg.SignerKeys),
+		"threshold":       threshold,
+		"allowed_signers": allowedCount,
+		"local_signers":   localCount,
 		"upstream_urls":   len(s.cfg.UpstreamURLs),
 		"active_feeds":    feedCount,
 		"history_feeds":   historyFeeds,
 		"subscribers":     subCount,
 		"latest_seq":      s.seq.Load(),
 	})
+}
+
+// UpdateCommittee atomically merges active on-chain signers with local signer keys and updates threshold.
+func (s *Server) UpdateCommittee(signers []protocol.CommitteeSigner, threshold int) error {
+	nextAllowed := make(map[string]bool, len(signers)+len(s.cfg.SignerKeys))
+	for _, item := range signers {
+		if !item.Active {
+			continue
+		}
+		norm := protocol.NormalizeHex(item.PubKeyHex)
+		if len(norm) == ed25519.PublicKeySize*2 && isHexLower(norm) {
+			nextAllowed[norm] = true
+		}
+	}
+	for _, priv := range s.cfg.SignerKeys {
+		pub := priv.Public().(ed25519.PublicKey)
+		nextAllowed[hex.EncodeToString(pub)] = true
+	}
+	if len(nextAllowed) == 0 {
+		return fmt.Errorf("bolt: UpdateCommittee requires at least one allowed signer")
+	}
+	if threshold < 1 || threshold > len(nextAllowed) {
+		return fmt.Errorf("bolt: invalid threshold %d for %d allowed signers", threshold, len(nextAllowed))
+	}
+
+	s.mu.Lock()
+	s.allowed = nextAllowed
+	s.cfg.Threshold = threshold
+	s.mu.Unlock()
+	return nil
+}
+
+// StartCommitteeSync periodically refreshes active on-chain oracle_v2 signers and threshold via multi-RPC failover.
+func (s *Server) StartCommitteeSync(ctx context.Context, rpcURLs []string, interval time.Duration) {
+	if interval <= 0 || len(rpcURLs) == 0 {
+		return
+	}
+	syncOnce := func() {
+		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		st, err := protocol.FetchOnChainCommitteeMultiRPC(sCtx, s.httpClient, rpcURLs, s.cfg.RealmPath)
+		if err != nil {
+			log.Printf("[bolt] committee sync warning: %v", err)
+			return
+		}
+		if err := s.UpdateCommittee(st.Signers, st.Threshold); err != nil {
+			log.Printf("[bolt] UpdateCommittee skipped: %v", err)
+		}
+	}
+	syncOnce()
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.done:
+				return
+			case <-ticker.C:
+				syncOnce()
+			}
+		}
+	}()
 }
 
 func (s *Server) handleSubmitObservation(w http.ResponseWriter, r *http.Request) {

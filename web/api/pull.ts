@@ -4,18 +4,24 @@ import {
   ConfigError,
   getOracleEnvConfig,
   getSignedPriceSnapshot,
-  loadSignersFromEnv,
+  getTelemetryCounters,
+  getValidatorsReport,
+  loadOptionalLocalSignersFromEnv,
+  submitFederatedObservation,
 } from "./_lib/oracle.js";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Astro-Region, X-Astro-Moniker",
 };
 
 const ALLOWED_RPC_METHODS = new Set(["status", "health", "abci_query", "block"]);
 const CACHEABLE_RPC_METHODS = new Set(["status", "abci_query"]);
 const MAX_RPC_BODY_BYTES = 1 << 20;
+const MAX_SUBMIT_BODY_BYTES = 64 * 1024;
+const SUBMIT_WINDOW_MS = 10_000;
+const SUBMIT_MAX_REQ_PER_WINDOW = 120;
 const RPC_FRESH_TTL_SEC = 5;
 const RPC_STALE_TTL_SEC = 21600; // 6 hours stale-if-error fallback
 const FRESH_COOLDOWN_MS = 3000;
@@ -27,6 +33,7 @@ interface CachedRpcEntry {
 
 const memRpcCache = new Map<string, CachedRpcEntry>();
 const freshByIp = new Map<string, number>();
+const submitRateByIp = new Map<string, { windowStartMs: number; count: number }>();
 
 function getClientIp(request: Request): string {
   const xff = request.headers.get("x-forwarded-for");
@@ -36,6 +43,25 @@ function getClientIp(request: Request): string {
   }
   const realIp = request.headers.get("x-real-ip")?.trim();
   return realIp || "anon";
+}
+
+function checkSubmitRateLimit(request: Request): boolean {
+  const ip = getClientIp(request);
+  const now = Date.now();
+  const entry = submitRateByIp.get(ip);
+  if (!entry || now - entry.windowStartMs >= SUBMIT_WINDOW_MS) {
+    if (submitRateByIp.size >= 512 && !submitRateByIp.has(ip)) {
+      const oldest = submitRateByIp.keys().next().value;
+      if (oldest) submitRateByIp.delete(oldest);
+    }
+    submitRateByIp.set(ip, { windowStartMs: now, count: 1 });
+    return true;
+  }
+  if (entry.count >= SUBMIT_MAX_REQ_PER_WINDOW) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
 }
 
 function checkFreshCooldown(request: Request, requestedFresh: boolean): {
@@ -82,7 +108,7 @@ async function writeRuntimeRpcCache(key: string, body: string, ttl: number): Pro
     const cache = getCache({ namespace: "astrooracle-rpc-v1" });
     await cache.set(key, { body }, { ttl });
   } catch {
-    // Non-fatal outside Vercel runtime
+    // Non-fatal outside cache runtime
   }
 }
 
@@ -122,6 +148,8 @@ function normalizeMetricRoute(route: string): string {
   if (route === "v1/config") return "v1/config";
   if (route === "v1/prices") return "v1/prices";
   if (route.startsWith("v1/prices/")) return "v1/prices/:feed";
+  if (route === "v1/validators") return "v1/validators";
+  if (route === "v1/submit") return "v1/submit";
   if (route === "metrics") return "metrics";
   if (route === "v1/rpc") return "v1/rpc";
   return "other";
@@ -133,6 +161,10 @@ function safeDecodeURIComponent(value: string): string {
   } catch {
     return value;
   }
+}
+
+function escapePromLabel(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
 
 export function OPTIONS(): Response {
@@ -147,6 +179,7 @@ export async function GET(request: Request): Promise<Response> {
   const route = resolveSubRoute(request);
   const metricRoute = normalizeMetricRoute(route);
   const url = new URL(request.url);
+  const trim = url.searchParams.get("trim") === "1";
   const { bypassCache, throttled } = checkFreshCooldown(request, url.searchParams.get("fresh") === "1");
   const extraFreshHeaders: Record<string, string> = throttled ? { "X-Astro-Fresh": "throttled" } : {};
 
@@ -154,17 +187,23 @@ export async function GET(request: Request): Promise<Response> {
     const cfg = getOracleEnvConfig();
 
     if (route === "" || route === "health") {
-      const signers = loadSignersFromEnv();
+      const localSigners = loadOptionalLocalSignersFromEnv();
+      const allowedCount = new Set([
+        ...localSigners.map((s) => s.pubKeyHex),
+        ...cfg.allowedExternalSigners,
+      ]).size;
       metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
       return jsonResponse(
         {
           status: "ok",
           mode: "astro-pull-api",
+          region: cfg.region,
           chain_id: cfg.chainId,
           realm_path: cfg.realmPath,
           threshold: cfg.threshold,
-          allowed_signers: signers.length,
+          allowed_signers: allowedCount,
           external_signer_urls: cfg.externalSignerUrls.length,
+          push_ingest_enabled: true,
         },
         200,
         { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" }
@@ -172,24 +211,41 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     if (route === "v1/config") {
-      const signers = loadSignersFromEnv();
+      const localSigners = loadOptionalLocalSignersFromEnv();
+      const allowedList = Array.from(
+        new Set([
+          ...localSigners.map((s) => s.pubKeyHex),
+          ...cfg.allowedExternalSigners,
+        ])
+      ).sort();
       metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
       return jsonResponse(
         {
           chain_id: cfg.chainId,
           realm_path: cfg.realmPath,
+          region: cfg.region,
           gno_rpc_url: cfg.gnoRpcUrl,
           threshold: cfg.threshold,
-          allowed_signers: signers.map((s) => s.pubKeyHex),
+          allowed_signers: allowedList,
           external_signer_urls: cfg.externalSignerUrls.length,
+          push_ingest_enabled: true,
         },
         200,
         { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" }
       );
     }
 
+    if (route === "v1/validators") {
+      const report = await getValidatorsReport({ bypassCache });
+      metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+      return jsonResponse(report, 200, {
+        "Cache-Control": "public, s-maxage=4, stale-while-revalidate=6",
+        ...extraFreshHeaders,
+      });
+    }
+
     if (route === "v1/prices") {
-      const snapshot = await getSignedPriceSnapshot({ bypassCache });
+      const snapshot = await getSignedPriceSnapshot({ bypassCache, trim });
       metric("pull_api.bundle_served", 1, {
         outcome: "success",
         cache: snapshot.cache_hit ? "hit" : "miss",
@@ -212,7 +268,7 @@ export async function GET(request: Request): Promise<Response> {
       if (!feedID) {
         return jsonResponse({ error: "missing feed_id" }, 400);
       }
-      const snapshot = await getSignedPriceSnapshot({ bypassCache });
+      const snapshot = await getSignedPriceSnapshot({ bypassCache, trim });
       const bundle = snapshot.feeds.find((f) => f.feed_id.toUpperCase() === feedID.toUpperCase());
       if (!bundle) {
         metric("pull_api.bundle_served", 1, { outcome: "error", cache: snapshot.cache_hit ? "hit" : "miss" });
@@ -231,23 +287,34 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     if (route === "metrics") {
-      const snapshot = await getSignedPriceSnapshot({ bypassCache });
+      const [snapshot, validatorsReport] = await Promise.all([
+        getSignedPriceSnapshot({ bypassCache }),
+        getValidatorsReport({ bypassCache }),
+      ]);
+      const counters = getTelemetryCounters();
       const nowSec = Math.floor(Date.now() / 1000);
-      const totalObs = snapshot.feeds.reduce((acc, f) => acc + f.signer_count, 0);
+      const bundleObs = snapshot.feeds.reduce((acc, f) => acc + f.signer_count, 0);
+      const totalSubmissions = counters.submissionsTotal > 0 ? counters.submissionsTotal : bundleObs;
 
       const lines: string[] = [
-        "# HELP astro_oracle_submissions_total Total signed observations served",
+        "# HELP astro_oracle_submissions_total Total signed observations accepted or served",
         "# TYPE astro_oracle_submissions_total counter",
-        `astro_oracle_submissions_total ${totalObs}`,
+        `astro_oracle_submissions_total ${totalSubmissions}`,
         "# HELP astro_oracle_rejected_total Total rejected signer observations",
         "# TYPE astro_oracle_rejected_total counter",
-        "astro_oracle_rejected_total 0",
+        `astro_oracle_rejected_total ${counters.rejectedTotal}`,
+        "# HELP astro_oracle_quorum_threshold Configured M-of-N signer quorum threshold",
+        "# TYPE astro_oracle_quorum_threshold gauge",
+        `astro_oracle_quorum_threshold ${validatorsReport.threshold}`,
+        "# HELP astro_oracle_quorum_online Currently online authorized validators",
+        "# TYPE astro_oracle_quorum_online gauge",
+        `astro_oracle_quorum_online ${validatorsReport.online_count}`,
         "# HELP astro_oracle_feed_price Latest median fixed-point price",
         "# TYPE astro_oracle_feed_price gauge",
       ];
 
       for (const feed of snapshot.feeds) {
-        lines.push(`astro_oracle_feed_price{feed="${feed.feed_id}"} ${feed.median_price}`);
+        lines.push(`astro_oracle_feed_price{feed="${escapePromLabel(feed.feed_id)}"} ${feed.median_price}`);
       }
 
       lines.push(
@@ -256,7 +323,7 @@ export async function GET(request: Request): Promise<Response> {
       );
       for (const feed of snapshot.feeds) {
         const age = Math.max(0, nowSec - feed.median_timestamp);
-        lines.push(`astro_oracle_feed_age_seconds{feed="${feed.feed_id}"} ${age}`);
+        lines.push(`astro_oracle_feed_age_seconds{feed="${escapePromLabel(feed.feed_id)}"} ${age}`);
       }
 
       lines.push(
@@ -264,7 +331,28 @@ export async function GET(request: Request): Promise<Response> {
         "# TYPE astro_oracle_feed_signers gauge"
       );
       for (const feed of snapshot.feeds) {
-        lines.push(`astro_oracle_feed_signers{feed="${feed.feed_id}"} ${feed.signer_count}`);
+        lines.push(`astro_oracle_feed_signers{feed="${escapePromLabel(feed.feed_id)}"} ${feed.signer_count}`);
+      }
+
+      lines.push(
+        "# HELP astro_oracle_signer_online Whether signer is reporting fresh quotes (1=online, 0=offline)",
+        "# TYPE astro_oracle_signer_online gauge",
+        "# HELP astro_oracle_signer_reputation_score Rolling non-punitive validator reputation score (0-100)",
+        "# TYPE astro_oracle_signer_reputation_score gauge",
+        "# HELP astro_oracle_signer_uptime_pct Rolling 60m validator uptime percentage",
+        "# TYPE astro_oracle_signer_uptime_pct gauge",
+        "# HELP astro_oracle_signer_deviation_bps Average median price deviation in bps",
+        "# TYPE astro_oracle_signer_deviation_bps gauge",
+        "# HELP astro_oracle_signer_last_seen_seconds Seconds since validator last reported (-1 if never)",
+        "# TYPE astro_oracle_signer_last_seen_seconds gauge"
+      );
+      for (const v of validatorsReport.validators) {
+        const lbl = `pubkey="${escapePromLabel(v.pub_key_hex)}",region="${escapePromLabel(v.region)}"`;
+        lines.push(`astro_oracle_signer_online{${lbl}} ${v.online ? 1 : 0}`);
+        lines.push(`astro_oracle_signer_reputation_score{${lbl}} ${v.reputation_score}`);
+        lines.push(`astro_oracle_signer_uptime_pct{${lbl}} ${v.uptime_pct.toFixed(1)}`);
+        lines.push(`astro_oracle_signer_deviation_bps{${lbl}} ${v.avg_dev_bps}`);
+        lines.push(`astro_oracle_signer_last_seen_seconds{${lbl}} ${v.age_sec}`);
       }
 
       metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
@@ -287,6 +375,36 @@ export async function POST(request: Request): Promise<Response> {
   const startedAt = performance.now();
   const route = resolveSubRoute(request);
   const metricRoute = normalizeMetricRoute(route);
+
+  if (route === "v1/submit") {
+    if (!checkSubmitRateLimit(request)) {
+      metric("pull_api.submit", 1, { outcome: "rate_limited" });
+      return jsonResponse({ error: "submit rate limit exceeded" }, 429);
+    }
+    try {
+      const rawBuf = Buffer.from(await request.arrayBuffer());
+      if (rawBuf.byteLength === 0 || rawBuf.byteLength > MAX_SUBMIT_BODY_BYTES) {
+        metric("pull_api.submit", 1, { outcome: "invalid_size" });
+        return jsonResponse({ error: "invalid submit body size (max 64 KiB)" }, 400);
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawBuf.toString("utf8")) as unknown;
+      } catch {
+        metric("pull_api.submit", 1, { outcome: "invalid_json" });
+        return jsonResponse({ error: "invalid json payload" }, 400);
+      }
+      const res = await submitFederatedObservation(parsed, request.headers);
+      metric("pull_api.submit", 1, { outcome: res.status === 200 ? "accepted" : "rejected" });
+      metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+      return jsonResponse(res.body, res.status);
+    } catch (err) {
+      metric("pull_api.submit", 1, { outcome: "error" });
+      metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
+      const msg = err instanceof Error ? err.message : "submit internal error";
+      return jsonResponse({ error: msg }, err instanceof ConfigError ? 503 : 500);
+    }
+  }
 
   if (route !== "v1/rpc") {
     metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });

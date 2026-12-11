@@ -4,11 +4,12 @@ import { buildGnokeyCallCommand } from "../lib/adena";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
 import { fetchAccountUgnotBalance } from "../lib/gnoRpc";
 import { AnimatedTabs } from "./animate-ui";
-import type { AdenaAccount, NetworkConfig, OnChainState } from "../types/oracle";
+import type { AdenaAccount, NetworkConfig, OnChainState, ValidatorsReport } from "../types/oracle";
 
 interface GovernancePanelProps {
   network: NetworkConfig;
   onChainState: OnChainState | null;
+  validatorsReport?: ValidatorsReport | null;
   account: AdenaAccount | null;
   onCallOracle: (func: string, args: string[], label: string) => Promise<void>;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
@@ -19,6 +20,7 @@ type GovSection = "feeds" | "signers" | "circuit" | "roles";
 export function GovernancePanel({
   network,
   onChainState,
+  validatorsReport,
   account,
   onCallOracle,
   onNotify,
@@ -28,6 +30,8 @@ export function GovernancePanel({
   const [pauseFeedId, setPauseFeedId] = useState("GNOT/USD");
   const [signerPub, setSignerPub] = useState("");
   const [signerLabel, setSignerLabel] = useState("validator-4");
+  const [rotateOldPub, setRotateOldPub] = useState("");
+  const [rotateNewPub, setRotateNewPub] = useState("");
   const [thresholdInput, setThresholdInput] = useState(
     String(onChainState?.threshold ?? 3)
   );
@@ -403,7 +407,9 @@ export function GovernancePanel({
 
           <div className="card">
             <div className="card-header">
-              <div className="card-title">Quorum Threshold (`SetThreshold`)</div>
+              <div className="card-title">
+                Quorum Threshold (<code>SetThreshold</code>)
+              </div>
               <span className="badge badge-info mono">
                 Current: {onChainState?.threshold ?? "—"} / {onChainState?.signer_count ?? "—"}
               </span>
@@ -420,7 +426,45 @@ export function GovernancePanel({
               />
             </div>
 
-            <div className="row-gap">
+            <div className="row-gap" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setThresholdInput("3")}
+              >
+                Set 3 (for 3-of-5)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setThresholdInput("5")}
+              >
+                Set 5 (for 5-of-9)
+              </button>
+            </div>
+
+            {(() => {
+              const targetM = Number.parseInt(thresholdInput, 10) || 0;
+              const registeredN = onChainState?.signer_count ?? 0;
+              const onlineN = validatorsReport?.online_count ?? registeredN;
+              if (targetM > 0 && registeredN > 0 && targetM > registeredN) {
+                return (
+                  <div className="badge badge-err" style={{ display: "block", marginBottom: 12, padding: "8px 10px" }}>
+                    Warning: Target threshold {targetM} exceeds active registered signers ({registeredN}). Add signers first.
+                  </div>
+                );
+              }
+              if (targetM > 0 && onlineN > 0 && targetM > onlineN) {
+                return (
+                  <div className="badge badge-warn" style={{ display: "block", marginBottom: 12, padding: "8px 10px" }}>
+                    Caution: Currently only {onlineN} validator(s) online in telemetry — raising threshold to {targetM} before nodes report online will halt updates.
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
+            <div className="row-gap" style={{ marginBottom: 16 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -434,6 +478,58 @@ export function GovernancePanel({
                 onClick={() => void copyCli("SetThreshold", [thresholdInput])}
               >
                 <Copy size={12} /> Copy CLI
+              </button>
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+              <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 8 }}>
+                Zero-Downtime Key Rotation Helper
+              </div>
+              <div className="grid-2" style={{ gap: 8, marginBottom: 10 }}>
+                <input
+                  className="input mono small"
+                  placeholder="Old PubKey (64 hex)"
+                  value={rotateOldPub}
+                  onChange={(e) => setRotateOldPub(e.target.value.trim())}
+                />
+                <input
+                  className="input mono small"
+                  placeholder="New PubKey (64 hex)"
+                  value={rotateNewPub}
+                  onChange={(e) => setRotateNewPub(e.target.value.trim())}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const oldHex = rotateOldPub || "<old_64_hex_pubkey>";
+                  const newHex = rotateNewPub || "<new_64_hex_pubkey>";
+                  const addCmd = buildGnokeyCallCommand({
+                    remote: network.rpcUrl,
+                    chainId: network.chainId,
+                    pkgPath: network.oracleRealm,
+                    func: "AddSigner",
+                    args: [newHex, "rotated-validator"],
+                  });
+                  const rmCmd = buildGnokeyCallCommand({
+                    remote: network.rpcUrl,
+                    chainId: network.chainId,
+                    pkgPath: network.oracleRealm,
+                    func: "RemoveSigner",
+                    args: [oldHex],
+                  });
+                  const aggUrl = (network.aggregatorUrl || "/api/pull").replace(/\/+$/, "");
+                  const healthCheckUrl = aggUrl.startsWith("http")
+                    ? `${aggUrl}/v1/validators`
+                    : `https://www.astroteam.site${aggUrl}/v1/validators`;
+                  const runbook = `# Step 1: Whitelist replacement signer first\n${addCmd}\n\n# Step 2: Start new signer seed & verify online: true in telemetry\ncurl -s ${healthCheckUrl}\n\n# Step 3: Revoke old key only after new key is online\n${rmCmd}`;
+                  void copyToClipboard(runbook).then((ok) =>
+                    onNotify(ok ? "info" : "error", ok ? "Copied Key Rotation Runbook" : "Copy failed")
+                  );
+                }}
+              >
+                <Copy size={12} /> Copy 3-Step Rotation Runbook
               </button>
             </div>
           </div>

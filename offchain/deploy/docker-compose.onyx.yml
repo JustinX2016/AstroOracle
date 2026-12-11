@@ -22,7 +22,7 @@ services:
     restart: unless-stopped
     environment:
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_GNO_RPC: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
       ASTRO_THRESHOLD: "${ASTRO_THRESHOLD:-3}"
       ASTRO_ALLOWED_SIGNERS: "${ASTRO_ALLOWED_SIGNERS}"
@@ -38,7 +38,7 @@ services:
       - aggregator
     environment:
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_SIGNER_SEED: "${ASTRO_SIGNER_1_SEED}"
       ASTRO_AGGREGATOR_URL: "http://aggregator:8080"
       ASTRO_FEEDS: "${ASTRO_FEEDS:-GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD}"
@@ -52,7 +52,7 @@ services:
       - aggregator
     environment:
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_SIGNER_SEED: "${ASTRO_SIGNER_2_SEED}"
       ASTRO_AGGREGATOR_URL: "http://aggregator:8080"
       ASTRO_FEEDS: "${ASTRO_FEEDS:-GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD}"
@@ -66,7 +66,7 @@ services:
       - aggregator
     environment:
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_SIGNER_SEED: "${ASTRO_SIGNER_3_SEED}"
       ASTRO_AGGREGATOR_URL: "http://aggregator:8080"
       ASTRO_FEEDS: "${ASTRO_FEEDS:-GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD}"
@@ -82,7 +82,7 @@ services:
       ASTRO_AGGREGATOR_URL: "http://aggregator:8080"
       ASTRO_RPC_ENDPOINTS: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_RELAYER_KEY: "${ASTRO_RELAYER_KEY:-astro_onyx}"
       ASTRO_RELAYER_ADDRESS: "${ASTRO_RELAYER_ADDRESS}"
       ASTRO_RELAYER_PASSWORD: "${ASTRO_RELAYER_PASSWORD:-}"

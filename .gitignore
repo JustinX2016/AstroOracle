@@ -34,6 +34,7 @@ gnohome/
 *.pid
 offchain/scripts/*.local.env
 offchain/logs/
+offchain/deploy/secrets/
 
 # OS and IDE files
 .DS_Store

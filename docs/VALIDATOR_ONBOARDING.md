@@ -1,63 +1,91 @@
-# Decentralized Validator Onboarding Runbook (`3-of-5` Quorum)
+# Decentralized Validator Onboarding Runbook (`3-of-5` → `5-of-9` Phase H Mesh)
 
-This guide enables independent **Gno.land** builders and validators to run an autonomous **AstroOracle Signer** node and expand the Onyx Testnet quorum from `3-of-3` to a fault-tolerant **`3-of-5`** signer set.
-
----
-
-## 1. Resource Requirements & Security Model
-
-- **Hardware:** `0.5 vCPU`, `256 MB RAM`, outbound HTTPS/WSS (`443`) access to Binance, Coinbase, Kraken, OKX, Bybit, and KuCoin.
-- **No On-Chain Gas Required:** Signers do **not** pay `GNOT` gas or hold a Gno wallet key. Each signer only holds a lightweight Ed25519 seed (`ASTRO_SIGNER_SEED`) and posts domain-separated signed price observations to the Aggregator Pull-API (`/v1/submit`).
-- **Fail-Safe Quorum:** At `3-of-5`, up to **2 validators** can go offline for maintenance or lose CEX connectivity without halting Pull updates or heartbeat pushes.
+This guide enables independent **Gno.land** builders and community operators to run an autonomous **AstroOracle Signer** node targeting `oracle_v2`, expanding the Onyx Testnet committee across **Phase H stages** (`3-of-4 Bootstrap` → `3-of-5 Regional Quorum` → `5-of-9 Mainnet Mesh`).
 
 ---
 
-## 2. Quickstart (3 Commands on Linux / macOS)
+## 1. Security Model & Hardware Requirements
+
+- **Hardware:** `0.5–2 vCPU`, `256 MB – 1 GB RAM`, outbound HTTPS/WSS (`443`) access to CEX price venues.
+- **Zero On-Chain Gas Needed on Signing Keys:** Validators hold **zero `GNOT`** on their Ed25519 signing seed (`signer.seed`). Signers push domain-separated `ASTRO_ORACLE_V1` signatures into multiple regional aggregators (`POST /v1/submit`) and Bolt gateways (`POST /v1/bolt/observations`).
+- **Slashing-Free Reputation:** Validators are scored on rolling 60m uptime, median accuracy (bps deviation), and clock skew — never slashed.
+- **Fail-Safe Quorum & Fault Tolerance (`f = N_online - M`):**
+  - At `3-of-5`, up to **2 validators** (`f = 2`) can go offline without halting price delivery.
+  - At `5-of-9`, up to **4 validators** (`f = 4`) across multiple continents (`ap-southeast`, `ap-northeast`, `eu-central`, `eu-west`, `us-east`, `us-west`) can fail simultaneously.
+
+---
+
+## 2. Option A — Hardened Docker Compose Setup
 
 ```bash
 git clone https://github.com/JustinX2016/AstroOracle.git
 cd AstroOracle
-bash ./scripts/onboard-validator.sh "https://oracle-api.yourdomain.com" "your-validator-name"
+bash ./scripts/onboard-validator.sh \
+  --chain-id onyx-1 \
+  --oracle gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2 \
+  --moniker "eu-central-validator-01" \
+  --region "eu-central" \
+  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \
+  --bolt-urls "https://bolt.astroteam.site"
 ```
-*(On Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\onboard-validator.ps1 -AggregatorUrl "https://oracle-api.yourdomain.com" -Label "your-validator-name"`.)*
 
-This script:
-1. Generates a fresh cryptographically random 32-byte Ed25519 keypair (`astro-signer -keygen`).
-2. Writes your isolated, gitignored secret seed to `offchain/deploy/.env.validator` (`chmod 600`).
-3. Prints **only** your 64-character `PUBKEY_HEX` and the exact `AddSigner` command to share with governance.
+*(On Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\onboard-validator.ps1 -Moniker "my-val-01" -Region "ap-southeast"`.)*
+
+What this does safely:
+1. Generates an isolated 32-byte Ed25519 seed (`astro-signer -keygen`) into gitignored `offchain/deploy/secrets/signer.seed` (`chmod 600`), mounted read-only at `/run/secrets/signer.seed` inside a non-root (`UID 10001`), read-only container (`cap_drop: ALL`, `no-new-privileges: true`).
+2. Writes configuration without raw seed material to `offchain/deploy/.env.validator`.
+3. Prints **only** your 64-char `PUBKEY_HEX`, the applicant `ApplyAsSigner` command, and Admin `oracle_v2.AddSigner` command.
+
+Start the container:
+```bash
+cd offchain/deploy
+docker compose -f docker-compose.validator.yml up -d --build
+```
 
 ---
 
-## 3. Governance Registration & Activation
+## 3. Option B — Linux `systemd` (`LoadCredential` + Optional TPM2)
 
-1. Send **only your `PUBKEY_HEX` and label** (never `SEED_HEX`) to the AstroOracle Admin.
-2. Admin whitelists the validator on both:
-   - **On-chain Oracle Realm (`onyx-1`):**
-     ```powershell
-     gnokey maketx call `
-       -pkgpath "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle" `
-       -func "AddSigner" `
-       -args "<VALIDATOR_PUBKEY_HEX>" `
-       -args "<validator-label>" `
-       -gas-fee 150000ugnot -gas-wanted 10000000 -max-deposit 5000000ugnot `
-       -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 <admin_key>
+Run on an Ubuntu/Debian VPS as `root` (or with `sudo`):
+
+```bash
+sudo bash ./offchain/deploy/systemd-install-validator.sh \
+  --moniker "eu-central-validator-01" \
+  --region "eu-central" \
+  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \
+  --bolt-urls "https://bolt.astroteam.site"
+# Add --encrypt-tpm on hosts with TPM2 hardware to seal /etc/astrooracle/signer.seed.cred
+```
+
+The installer builds a static `CGO_ENABLED=0` `/usr/local/bin/astro-signer` binary, isolates `/etc/astrooracle/signer.seed` (`0400 root:root`), passes it via `LoadCredential=signer.seed` (never exposing it inside environment variables or `DynamicUser=yes` home directories), and enables `astro-signer.service`.
+
+---
+
+## 4. Push vs. Pull Delivery & Governance Activation
+
+1. **Apply On-Chain:** Submit your **only** `PUBKEY_HEX`, moniker, region, and `https://` endpoint (leave blank for **Push-Only mode** behind NAT/firewall) through the [Become a Signer](https://www.astroteam.site/become-signer) portal or `gnokey`.
+2. **Governance Whitelist:** Admin reviews the application and runs `oracle_v2.AddSigner(pubKeyHex, moniker)` on `onyx-1`. Live Aggregator & Bolt nodes using `-sync-rpc-interval 60s` automatically adopt newly active keys without downtime (and if `ASTRO_ALLOWED_EXTERNAL_SIGNERS` or `ASTRO_SUBMIT_TOKEN` is used on edge nodes, Admin updates/shares credentials accordingly).
+3. **Verify Health & Inclusion:**
+   - Local node health, per-target push counters & Prometheus metrics:
+     ```bash
+     curl -s http://127.0.0.1:8081/health
+     curl -s http://127.0.0.1:8081/latest
+     curl -s http://127.0.0.1:8081/metrics
      ```
-   - **Aggregator Pull-API:** Append `<VALIDATOR_PUBKEY_HEX>` to `ASTRO_ALLOWED_SIGNERS` and keep `ASTRO_THRESHOLD=3`.
-3. Launch your validator node:
-   ```bash
-   cd offchain/deploy
-   docker compose -f docker-compose.validator.yml up -d --build
-   ```
+   - Global committee telemetry, uptime, and reputation score:
+     ```bash
+     curl -s https://www.astroteam.site/api/pull/v1/validators
+     curl -s https://www.astroteam.site/api/pull/v1/prices/BTC%2FUSD?trim=1
+     ```
 
 ---
 
-## 4. Health Verification & Key Rotation
+## 5. Threshold Promotion & Zero-Downtime Key Rotation Checklist
 
-- **Check local signer health:**
-  ```bash
-  curl -s http://127.0.0.1:8081/health
-  curl -s http://127.0.0.1:8081/latest
-  ```
-- **Verify inclusion in live Pull-API bundles:**
-  Query `<aggregator_url>/v1/prices/GNOT/USD` and verify your `pub_key_hex` appears inside `observations[]` and `signer_count` increased (`4/3` or `5/3`).
-- **Key rotation:** Generate a new keypair via `onboard-validator.sh`, register the new `PUBKEY_HEX` via `AddSigner` first, verify live signing, and then revoke the old key via `RemoveSigner`.
+- **Safe Promotion Order (Never brick live quorum):**
+  1. Ensure **all** new validators are reporting `online: true` in `GET /v1/validators` first (`online_count >= target_M`).
+  2. Only after `online_count >= target_M` and `signer_count >= target_N`, execute `oracle_v2.SetThreshold(target_M)` (`3` for `3-of-5`, then `5` for `5-of-9`).
+- **Zero-Downtime Key Rotation:**
+  1. Generate a replacement keypair (`astro-signer -keygen`) and whitelist `AddSigner(newPubKeyHex, label)` **first**.
+  2. Switch your `signer.seed` and confirm `newPubKeyHex` appears `online: true` in `/v1/validators`.
+  3. Revoke `RemoveSigner(oldPubKeyHex)` last (never allowing `active_count < threshold`).

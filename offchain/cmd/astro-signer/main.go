@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -20,14 +22,22 @@ import (
 	"github.com/astrooracle/offchain/pkg/signer"
 )
 
+const defaultOracleV2Realm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2"
+
 func main() {
 	keygen := flag.Bool("keygen", false, "Generate a new Ed25519 signer seed and public key")
 	seedFile := flag.String("seed-file", envOrDefault("ASTRO_SIGNER_SEED_FILE", ""), "Path to local file containing 32-byte hex Ed25519 seed")
 	seedHex := flag.String("seed", envOrDefault("ASTRO_SIGNER_SEED", ""), "32-byte hex Ed25519 seed")
-	chainID := flag.String("chain-id", envOrDefault("ASTRO_CHAIN_ID", "dev"), "Target Gno chain ID")
-	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", "gno.land/r/astrooracle/oracle"), "Target Oracle realm path")
+	chainID := flag.String("chain-id", envOrDefault("ASTRO_CHAIN_ID", "onyx-1"), "Target Gno chain ID")
+	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", defaultOracleV2Realm), "Target Oracle realm path")
 	feedsCSV := flag.String("feeds", envOrDefault("ASTRO_FEEDS", "GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD"), "Comma-separated feed IDs")
-	aggregatorURL := flag.String("aggregator", envOrDefault("ASTRO_AGGREGATOR_URL", ""), "Optional Aggregator base URL to push signed observations")
+	aggregatorURL := flag.String("aggregator", envOrDefault("ASTRO_AGGREGATOR_URL", ""), "Optional single Aggregator base URL to push signed observations")
+	aggregatorsCSV := flag.String("aggregators", envOrDefault("ASTRO_AGGREGATOR_URLS", ""), "Optional comma-separated Aggregator base URLs for multi-region failover push")
+	boltURLsCSV := flag.String("bolt-urls", envOrDefault("ASTRO_BOLT_URLS", ""), "Optional comma-separated Bolt gateway URLs for sub-second push")
+	submitToken := flag.String("submit-token", envOrDefault("ASTRO_SUBMIT_TOKEN", ""), "Optional Bearer token for collector push authentication")
+	submitTokenFile := flag.String("submit-token-file", envOrDefault("ASTRO_SUBMIT_TOKEN_FILE", ""), "Optional file containing Bearer submit token")
+	region := flag.String("region", envOrDefault("ASTRO_REGION", ""), "Operator region tag (e.g. ap-southeast, eu-central, us-east)")
+	moniker := flag.String("moniker", envOrDefault("ASTRO_MONIKER", ""), "Validator node moniker label")
 	listenAddr := flag.String("listen", envOrDefault("ASTRO_SIGNER_LISTEN", ":8081"), "HTTP listen address")
 	streamWS := flag.Bool("stream", envOrDefault("ASTRO_WS_STREAM", "true") == "true", "Enable <1s real-time WebSocket exchange streamers (live mode)")
 	interval := flag.Duration("interval", envOrDefaultDuration("ASTRO_POLL_INTERVAL", 0), "Polling/signing interval (default: 2s streaming, 10s REST)")
@@ -53,22 +63,45 @@ func main() {
 		return
 	}
 
+	resolvedSeedFile := strings.TrimSpace(*seedFile)
 	resolvedSeed := strings.TrimSpace(*seedHex)
-	if strings.TrimSpace(*seedFile) != "" {
-		rawBytes, readErr := os.ReadFile(strings.TrimSpace(*seedFile))
+	if resolvedSeedFile == "" && resolvedSeed == "" {
+		if credsDir := strings.TrimSpace(os.Getenv("CREDENTIALS_DIRECTORY")); credsDir != "" {
+			resolvedSeedFile = filepath.Join(credsDir, "signer.seed")
+		}
+	}
+
+	if resolvedSeedFile != "" {
+		if runtime.GOOS != "windows" {
+			if st, statErr := os.Stat(resolvedSeedFile); statErr == nil {
+				if st.Mode().Perm()&0o077 != 0 {
+					log.Printf("SECURITY WARNING: seed file %s has permissions %#o; run chmod 0600 (or 0400) to restrict access", resolvedSeedFile, st.Mode().Perm())
+				}
+			}
+		}
+		rawBytes, readErr := os.ReadFile(resolvedSeedFile)
 		if readErr != nil {
 			log.Fatalf("read seed file failed: %v", readErr)
 		}
 		resolvedSeed = extractFirstSeedToken(string(rawBytes))
 	}
 	if resolvedSeed == "" {
-		log.Fatal("missing -seed-file/-seed (or ASTRO_SIGNER_SEED_FILE/ASTRO_SIGNER_SEED); run with -keygen to generate one")
+		log.Fatal("missing -seed-file/-seed (or ASTRO_SIGNER_SEED_FILE/ASTRO_SIGNER_SEED/CREDENTIALS_DIRECTORY); run with -keygen to generate one")
 	}
 	seedBytes, err := hex.DecodeString(strings.TrimPrefix(strings.ToLower(resolvedSeed), "0x"))
 	if err != nil || len(seedBytes) != ed25519.SeedSize {
 		log.Fatalf("invalid seed hex: must decode to %d bytes", ed25519.SeedSize)
 	}
 	priv := ed25519.NewKeyFromSeed(seedBytes)
+
+	resolvedToken := strings.TrimSpace(*submitToken)
+	if strings.TrimSpace(*submitTokenFile) != "" {
+		tokBytes, tokErr := os.ReadFile(strings.TrimSpace(*submitTokenFile))
+		if tokErr != nil {
+			log.Fatalf("read submit-token-file failed: %v", tokErr)
+		}
+		resolvedToken = extractFirstSeedToken(string(tokBytes))
+	}
 
 	feeds := splitCSV(*feedsCSV)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -89,12 +122,17 @@ func main() {
 	}
 
 	node, err := signer.NewNode(signer.Config{
-		PrivateKey:    priv,
-		ChainID:       *chainID,
-		RealmPath:     *realmPath,
-		Feeds:         feeds,
-		Decimals:      8,
-		AggregatorURL: strings.TrimRight(*aggregatorURL, "/"),
+		PrivateKey:     priv,
+		ChainID:        *chainID,
+		RealmPath:      *realmPath,
+		Feeds:          feeds,
+		Decimals:       8,
+		AggregatorURL:  strings.TrimRight(*aggregatorURL, "/"),
+		AggregatorURLs: splitCSV(*aggregatorsCSV),
+		BoltURLs:       splitCSV(*boltURLsCSV),
+		SubmitToken:    resolvedToken,
+		Region:         *region,
+		Moniker:        *moniker,
 	}, mf)
 	if err != nil {
 		log.Fatalf("init signer node: %v", err)
@@ -102,7 +140,16 @@ func main() {
 
 	srv := &http.Server{Addr: *listenAddr, Handler: node.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
-		log.Printf("astro-signer listening on %s (pubkey=%s, chain=%s)", *listenAddr, node.PublicKeyHex(), *chainID)
+		log.Printf(
+			"astro-signer listening on %s (pubkey=%s moniker=%q region=%q chain=%s aggregators=%d bolt_targets=%d)",
+			*listenAddr,
+			node.PublicKeyHex(),
+			*moniker,
+			*region,
+			*chainID,
+			len(splitCSV(*aggregatorsCSV))+boolToInt(*aggregatorURL != ""),
+			len(splitCSV(*boltURLsCSV)),
+		)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("http server error: %v", err)
 		}
@@ -133,6 +180,13 @@ func main() {
 			runPoll()
 		}
 	}
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func parseMockPrices(raw string) map[string]float64 {

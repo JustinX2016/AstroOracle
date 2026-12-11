@@ -1,4 +1,9 @@
-import type { AggregatorBundle, AggregatorHealth, ParsedMetrics } from "../types/oracle";
+import type {
+  AggregatorBundle,
+  AggregatorHealth,
+  ParsedMetrics,
+  ValidatorsReport,
+} from "../types/oracle";
 
 function isPublicHostname(): boolean {
   if (typeof window === "undefined") return false;
@@ -104,4 +109,8 @@ export function parsePrometheusMetrics(text: string): ParsedMetrics {
 export async function fetchAggregatorMetrics(baseUrl: string): Promise<ParsedMetrics> {
   const txt = await fetchFromAggregator<string>(baseUrl, "/metrics", true);
   return parsePrometheusMetrics(txt);
+}
+
+export async function fetchAggregatorValidators(baseUrl: string): Promise<ValidatorsReport> {
+  return fetchFromAggregator<ValidatorsReport>(baseUrl, "/v1/validators");
 }

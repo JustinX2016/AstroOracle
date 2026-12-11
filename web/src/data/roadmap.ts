@@ -190,13 +190,13 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
     title: "3-of-5 -> 5-of-9 Independent Validator Expansion",
     quarter: "Q1 Milestone",
     status: "upcoming",
-    statusLabel: "IN RECRUITMENT",
+    statusLabel: "INFRA LIVE · RECRUITING",
     summary:
-      "Expand active Ed25519 committee across independent ecosystem validator teams with automated slashing-free reputation & uptime telemetry.",
+      "Expand active Ed25519 committee across independent ecosystem validator teams with federated push ingestion, live RPC committee sync, and slashing-free reputation telemetry.",
     deliverables: [
-      "Onboard external community operators through Become a Signer portal",
-      "Regional failover mesh (ap-southeast, eu-central, us-east)",
-      "One-command Docker + systemd HSM key isolation onboarding kit",
+      "r/astrooracle/registry_v2 realm + federated POST /v1/submit & ?trim=1 Pull-API support",
+      "Slashing-free uptime, accuracy & regional failover telemetry (/v1/validators)",
+      "Hardened Docker + Linux systemd (LoadCredential/TPM2) & multi-region mesh onboarding kit",
     ],
     actionTab: "become-signer",
     actionLabel: "Apply as Signer",

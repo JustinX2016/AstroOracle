@@ -1,0 +1,85 @@
+# Reference Multi-Region Failover Mesh (Phase H: 3-of-5 -> 5-of-9 Independent Signers)
+# Runs three regional Pull-API Aggregators (ap-southeast, eu-central, us-east) plus a federated
+# Bolt WebSocket/SSE gateway with live on-chain committee sync from oracle_v2 and zero embedded keys.
+services:
+  agg-ap-southeast:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.aggregator
+    restart: unless-stopped
+    environment:
+      ASTRO_AGG_LISTEN: ":8080"
+      ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
+      ASTRO_GNO_RPC: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_RPC_ENDPOINTS: "${ASTRO_RPC_ENDPOINTS:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_SYNC_RPC_INTERVAL: "${ASTRO_SYNC_RPC_INTERVAL:-60s}"
+      ASTRO_THRESHOLD: "${ASTRO_THRESHOLD:-3}"
+      ASTRO_ALLOWED_SIGNERS: "${ASTRO_ALLOWED_SIGNERS}"
+      ASTRO_SUBMIT_TOKEN: "${ASTRO_SUBMIT_TOKEN:-}"
+      ASTRO_REGION: "ap-southeast"
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  agg-eu-central:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.aggregator
+    restart: unless-stopped
+    environment:
+      ASTRO_AGG_LISTEN: ":8080"
+      ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
+      ASTRO_GNO_RPC: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_RPC_ENDPOINTS: "${ASTRO_RPC_ENDPOINTS:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_SYNC_RPC_INTERVAL: "${ASTRO_SYNC_RPC_INTERVAL:-60s}"
+      ASTRO_THRESHOLD: "${ASTRO_THRESHOLD:-3}"
+      ASTRO_ALLOWED_SIGNERS: "${ASTRO_ALLOWED_SIGNERS}"
+      ASTRO_SUBMIT_TOKEN: "${ASTRO_SUBMIT_TOKEN:-}"
+      ASTRO_REGION: "eu-central"
+    ports:
+      - "127.0.0.1:18082:8080"
+
+  agg-us-east:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.aggregator
+    restart: unless-stopped
+    environment:
+      ASTRO_AGG_LISTEN: ":8080"
+      ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
+      ASTRO_GNO_RPC: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_RPC_ENDPOINTS: "${ASTRO_RPC_ENDPOINTS:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_SYNC_RPC_INTERVAL: "${ASTRO_SYNC_RPC_INTERVAL:-60s}"
+      ASTRO_THRESHOLD: "${ASTRO_THRESHOLD:-3}"
+      ASTRO_ALLOWED_SIGNERS: "${ASTRO_ALLOWED_SIGNERS}"
+      ASTRO_SUBMIT_TOKEN: "${ASTRO_SUBMIT_TOKEN:-}"
+      ASTRO_REGION: "us-east"
+    ports:
+      - "127.0.0.1:18083:8080"
+
+  bolt-gateway:
+    image: golang:1.25-alpine
+    working_dir: /app
+    volumes:
+      - ..:/app:ro
+    restart: unless-stopped
+    depends_on:
+      - agg-ap-southeast
+      - agg-eu-central
+      - agg-us-east
+    environment:
+      ASTRO_BOLT_LISTEN: ":8090"
+      ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
+      ASTRO_BOLT_REALM_PATH: "${ASTRO_BOLT_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2}"
+      ASTRO_GNO_RPC: "${ASTRO_GNO_RPC:-https://rpc.onyx.testnets.gno.land:443}"
+      ASTRO_SYNC_RPC_INTERVAL: "${ASTRO_SYNC_RPC_INTERVAL:-60s}"
+      ASTRO_THRESHOLD: "${ASTRO_THRESHOLD:-3}"
+      ASTRO_BOLT_ALLOWED_SIGNERS: "${ASTRO_ALLOWED_SIGNERS}"
+      ASTRO_BOLT_UPSTREAMS: "http://agg-ap-southeast:8080,http://agg-eu-central:8080,http://agg-us-east:8080"
+      ASTRO_BOLT_SUBMIT_TOKEN: "${ASTRO_SUBMIT_TOKEN:-}"
+    command: ["go", "run", "./cmd/astro-bolt", "-ws=false"]
+    ports:
+      - "127.0.0.1:18090:8090"

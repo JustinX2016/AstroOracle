@@ -192,3 +192,116 @@ func TestCORSConfigAndRPCProxy(t *testing.T) {
 		t.Fatalf("expected 403 for disallowed rpc method, got %d", badResp.StatusCode)
 	}
 }
+
+func TestPhaseHBearerAuthTrimValidatorsAndUpdateCommittee(t *testing.T) {
+	const (
+		chainID   = "onyx-1"
+		realmPath = "gno.land/r/test/oracle_v2"
+	)
+	seeds := []string{
+		"astrooracle-test-signer-00000011",
+		"astrooracle-test-signer-00000012",
+		"astrooracle-test-signer-00000013",
+		"astrooracle-test-signer-00000014",
+	}
+	privs := make([]ed25519.PrivateKey, len(seeds))
+	pubs := make([]string, len(seeds))
+	for i, s := range seeds {
+		privs[i] = ed25519.NewKeyFromSeed([]byte(s))
+		pubs[i] = hex.EncodeToString(privs[i].Public().(ed25519.PublicKey))
+	}
+
+	srv, err := NewServer(Config{
+		ChainID:        chainID,
+		RealmPath:      realmPath,
+		AllowedSigners: pubs,
+		Threshold:      3,
+		MaxAge:         60 * time.Second,
+		Region:         "Singapore (ap-southeast-1)",
+		SubmitToken:    "phaseh-token-123",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := int64(1700001000)
+	srv.nowFn = func() time.Time { return time.Unix(now, 0) }
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Missing Bearer token -> 401
+	obs0, _ := protocol.SignObservation(privs[0], chainID, realmPath, "BTC/USD", 9500000000000, 8, now-2)
+	body0, _ := json.Marshal(SubmitRequest{FeedID: "BTC/USD", Decimals: 8, Region: "ap-southeast", Moniker: "sg-01", Observation: obs0})
+	unauthResp, err := http.Post(ts.URL+"/v1/submit", "application/json", bytes.NewReader(body0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without Bearer token, got %d", unauthResp.StatusCode)
+	}
+
+	// Authorized submissions from all 4 signers with staggered timestamps
+	regions := []string{"ap-southeast", "eu-central", "us-east", "ap-northeast"}
+	for i := 0; i < 4; i++ {
+		obs, _ := protocol.SignObservation(privs[i], chainID, realmPath, "BTC/USD", uint64(9500000000000+i*100000000), 8, now-int64(10-i*2))
+		raw, _ := json.Marshal(SubmitRequest{
+			FeedID:      "BTC/USD",
+			Decimals:    8,
+			Region:      regions[i],
+			Moniker:     "val-" + regions[i],
+			Observation: obs,
+		})
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/submit", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer phaseh-token-123")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil || r.StatusCode != http.StatusOK {
+			t.Fatalf("authorized submit %d failed: err=%v resp=%v", i, err, r)
+		}
+		r.Body.Close()
+	}
+
+	// Full vs ?trim=1 bundle
+	trimResp, err := http.Get(ts.URL + "/v1/prices/BTC%2FUSD?trim=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trimmed PriceBundle
+	_ = json.NewDecoder(trimResp.Body).Decode(&trimmed)
+	trimResp.Body.Close()
+	if trimmed.SignerCount != 3 || !trimmed.QuorumMet {
+		t.Fatalf("expected ?trim=1 to have 3 signers, got %+v", trimmed)
+	}
+	if _, ok := srv.Bundle("BTC/USD"); !ok {
+		t.Fatalf("expected full bundle cached")
+	}
+
+	// GET /v1/validators
+	valResp, err := http.Get(ts.URL + "/v1/validators")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report ValidatorsReport
+	_ = json.NewDecoder(valResp.Body).Decode(&report)
+	valResp.Body.Close()
+	if report.OnlineCount != 4 || report.FaultTolerance != 1 || report.Region != "ap-southeast" || len(report.Expansion) != 3 {
+		t.Fatalf("unexpected /v1/validators report: %+v", report)
+	}
+	if report.Validators[0].ReputationScore <= 0 || report.Validators[0].UptimePct <= 0 {
+		t.Fatalf("expected positive reputation & uptime, got %+v", report.Validators[0])
+	}
+
+	// UpdateCommittee shrinks to 3-of-3 cleanly and rejects invalid threshold
+	if err := srv.UpdateCommittee([]protocol.CommitteeSigner{
+		{PubKeyHex: pubs[0], Label: "node-0", Active: true},
+		{PubKeyHex: pubs[1], Label: "node-1", Active: true},
+		{PubKeyHex: pubs[2], Label: "node-2", Active: true},
+	}, 3); err != nil {
+		t.Fatalf("UpdateCommittee error = %v", err)
+	}
+	if err := srv.UpdateCommittee([]protocol.CommitteeSigner{
+		{PubKeyHex: pubs[0], Label: "node-0", Active: true},
+	}, 2); err == nil {
+		t.Fatalf("expected error for threshold > signers")
+	}
+}

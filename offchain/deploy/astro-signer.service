@@ -1,0 +1,38 @@
+[Unit]
+Description=AstroOracle Independent Validator Signer (Phase H)
+Documentation=https://www.astroteam.site/developers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/astrooracle/validator.env
+LoadCredential=signer.seed:/etc/astrooracle/signer.seed
+# For TPM2 hardware sealing, replace LoadCredential above with:
+# systemd-creds encrypt /etc/astrooracle/signer.seed /etc/astrooracle/signer.seed.cred
+# LoadCredentialEncrypted=signer.seed:/etc/astrooracle/signer.seed.cred
+ExecStart=/usr/local/bin/astro-signer
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# Sandboxing & Key Isolation Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -332,3 +332,55 @@ export interface ToastMessage {
   title: string;
   detail?: string;
 }
+
+export type ValidatorSource = "hosted-quorum" | "federated-push" | "federated-pull";
+
+export interface ValidatorTelemetryItem {
+  pub_key_hex: string;
+  label: string;
+  moniker?: string;
+  region: string;
+  source: ValidatorSource;
+  endpoint_host?: string;
+  online: boolean;
+  on_chain_active: boolean;
+  accepted_count: number;
+  rejected_count: number;
+  last_seen_ts: number;
+  age_sec: number;
+  uptime_pct: number;
+  avg_dev_bps: number;
+  max_dev_bps: number;
+  last_dev_bps: number;
+  last_skew_sec: number;
+  reputation_score: number;
+}
+
+export interface ExpansionStage {
+  name: string;
+  threshold: number;
+  target_n: number;
+  met: boolean;
+}
+
+export interface ValidatorsReport {
+  status: string;
+  chain_id: string;
+  realm_path: string;
+  region: string;
+  generated_at: number;
+  threshold: number;
+  allowed_count: number;
+  online_count: number;
+  independent_online: number;
+  fault_tolerance: number;
+  push_ingest_enabled: boolean;
+  external_signer_urls: number;
+  region_distribution: Record<string, number>;
+  expansion: {
+    current_stage: string;
+    next_stage: string;
+    stages: ExpansionStage[];
+  };
+  validators: ValidatorTelemetryItem[];
+}

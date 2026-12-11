@@ -19,6 +19,51 @@ groups:
           summary: "Signer quorum below 3 for {{ $labels.feed }}"
           description: "Active signers dropped to {{ $value }}."
 
+      - alert: AstroQuorumBelowThreshold
+        expr: astro_oracle_quorum_online < astro_oracle_quorum_threshold
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Online validators below configured M-of-N threshold"
+          description: "Online validators ({{ $value }}) fell below required quorum threshold."
+
+      - alert: AstroFaultToleranceZero
+        expr: (astro_oracle_quorum_online - astro_oracle_quorum_threshold) < 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Quorum fault tolerance at zero (f=0)"
+          description: "Zero spare validators above threshold; add independent nodes to restore fault tolerance."
+
+      - alert: AstroSignerOffline
+        expr: astro_oracle_signer_online == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Validator {{ $labels.pubkey }} ({{ $labels.region }}) offline"
+          description: "Signer stopped submitting fresh signed observations."
+
+      - alert: AstroSignerHighDeviation
+        expr: astro_oracle_signer_deviation_bps > 150
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Validator {{ $labels.pubkey }} price deviation > 150 bps"
+          description: "Average median deviation reached {{ $value }} bps."
+
+      - alert: AstroSignerLowReputation
+        expr: astro_oracle_signer_reputation_score < 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Validator {{ $labels.pubkey }} rolling reputation below 60"
+          description: "Non-punitive rolling score is {{ $value }}/100."
+
       - alert: AstroRelayerLowBalance
         expr: astro_relayer_balance_ugnot > 0 and astro_relayer_balance_ugnot < 10000000
         for: 2m

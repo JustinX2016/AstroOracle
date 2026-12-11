@@ -4,14 +4,34 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.signer
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env.validator
     environment:
       ASTRO_CHAIN_ID: "${ASTRO_CHAIN_ID:-onyx-1}"
-      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle}"
+      ASTRO_REALM_PATH: "${ASTRO_REALM_PATH:-gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2}"
       ASTRO_FEEDS: "${ASTRO_FEEDS:-GNOT/USD,BTC/USD,ETH/USD,USDC/USD,ATOM/USD}"
       ASTRO_WS_STREAM: "${ASTRO_WS_STREAM:-true}"
       ASTRO_POLL_INTERVAL: "${ASTRO_POLL_INTERVAL:-2s}"
-      ASTRO_AGGREGATOR_URL: "${ASTRO_AGGREGATOR_URL}"
+      ASTRO_SIGNER_SEED_FILE: "/run/secrets/signer.seed"
+      ASTRO_AGGREGATOR_URLS: "${ASTRO_AGGREGATOR_URLS:-https://www.astroteam.site/api/pull}"
+      ASTRO_BOLT_URLS: "${ASTRO_BOLT_URLS:-https://bolt.astroteam.site}"
+      ASTRO_SUBMIT_TOKEN: "${ASTRO_SUBMIT_TOKEN:-}"
+      ASTRO_REGION: "${ASTRO_REGION:-ap-southeast}"
+      ASTRO_MONIKER: "${ASTRO_MONIKER:-independent-validator}"
+    volumes:
+      - ./secrets/signer.seed:/run/secrets/signer.seed:ro
     ports:
       - "${ASTRO_SIGNER_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

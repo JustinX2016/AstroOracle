@@ -24,8 +24,10 @@ import (
 func main() {
 	listenAddr := flag.String("listen", envOrDefault("ASTRO_BOLT_LISTEN", ":8090"), "HTTP/WS listen address")
 	chainID := flag.String("chain-id", envOrDefault("ASTRO_CHAIN_ID", "onyx-1"), "Target Gno chain ID")
-	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle"), "Target Oracle realm path")
-	boltRealm := flag.String("bolt-realm", envOrDefault("ASTRO_BOLT_REALM_PATH", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt"), "Target Bolt settlement realm path")
+	realmPath := flag.String("realm", envOrDefault("ASTRO_REALM_PATH", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2"), "Target Oracle realm path")
+	boltRealm := flag.String("bolt-realm", envOrDefault("ASTRO_BOLT_REALM_PATH", "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2"), "Target Bolt settlement realm path")
+	gnoRPC := flag.String("gno-rpc", envOrDefault("ASTRO_GNO_RPC", "https://rpc.onyx.testnets.gno.land:443"), "Optional Gno RPC URL(s) for on-chain committee sync")
+	syncRPCInterval := flag.Duration("sync-rpc-interval", envOrDefaultDuration("ASTRO_SYNC_RPC_INTERVAL", 0), "Optional on-chain committee sync interval (e.g. 60s)")
 	feedsCSV := flag.String("feeds", envOrDefault("ASTRO_FEEDS", "ATOM/USD,BTC/USD,ETH/USD,GNOT/USD,USDC/USD"), "Comma-separated feed IDs")
 	seedsFile := flag.String("seeds-file", envOrDefault("ASTRO_SIGNER_SEEDS_FILE", ""), "Path to local file containing 64-hex Ed25519 signer seeds (one per line or CSV)")
 	seedsCSV := flag.String("seeds", envOrDefault("ASTRO_SIGNER_SEEDS_HEX", ""), "Comma-separated 64-hex Ed25519 signer seeds")
@@ -92,6 +94,10 @@ func main() {
 	})
 	if err != nil {
 		log.Fatalf("init astro-bolt: %v", err)
+	}
+
+	if *syncRPCInterval > 0 {
+		srv.StartCommitteeSync(ctx, splitCSV(*gnoRPC), *syncRPCInterval)
 	}
 
 	go srv.Run(ctx)
@@ -180,6 +186,15 @@ func envOrDefaultInt(k string, def int) int {
 	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
+		}
+	}
+	return def
+}
+
+func envOrDefaultDuration(k string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
 		}
 	}
 	return def

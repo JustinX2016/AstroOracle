@@ -4,6 +4,7 @@ import {
   Copy,
   Globe,
   KeyRound,
+  Layers,
   Server,
   ShieldCheck,
   Terminal,
@@ -14,12 +15,19 @@ import { buildGnokeyCallCommand } from "../lib/adena";
 import { copyToClipboard, formatAge, truncateMiddle } from "../lib/format";
 import { SpotlightCard } from "./animate-ui";
 import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
-import type { AdenaAccount, NetworkConfig, OnChainState, RegistryRealmState } from "../types/oracle";
+import type {
+  AdenaAccount,
+  NetworkConfig,
+  OnChainState,
+  RegistryRealmState,
+  ValidatorsReport,
+} from "../types/oracle";
 
 interface BecomeSignerPageProps {
   network: NetworkConfig;
   onChainState: OnChainState | null;
   registryState: RegistryRealmState | null;
+  validatorsReport?: ValidatorsReport | null;
   account: AdenaAccount | null;
   onApplyAsSigner: (params: {
     pubKeyHex: string;
@@ -38,14 +46,38 @@ const REGIONS = [
   "Singapore (ap-southeast-1)",
   "Tokyo (ap-northeast-1)",
   "Frankfurt (eu-central-1)",
+  "London (eu-west-2)",
   "Virginia (us-east-1)",
-  "Zurich (eu-zurich-1)",
+  "Oregon (us-west-2)",
 ];
+
+const STANDARD_REGION_SLUGS = [
+  "ap-southeast",
+  "ap-northeast",
+  "eu-central",
+  "eu-west",
+  "us-east",
+  "us-west",
+];
+
+function extractRegionSlug(label: string): string {
+  const low = label.toLowerCase();
+  if (low.includes("ap-southeast")) return "ap-southeast";
+  if (low.includes("ap-northeast")) return "ap-northeast";
+  if (low.includes("eu-central")) return "eu-central";
+  if (low.includes("eu-west")) return "eu-west";
+  if (low.includes("us-east")) return "us-east";
+  if (low.includes("us-west")) return "us-west";
+  return "ap-southeast";
+}
+
+type SetupKitTab = "docker" | "systemd" | "windows";
 
 export function BecomeSignerPage({
   network,
   onChainState,
   registryState,
+  validatorsReport,
   account,
   onApplyAsSigner,
   onReviewApplication,
@@ -62,6 +94,7 @@ export function BecomeSignerPage({
   const [region, setRegion] = useState(REGIONS[0]);
   const [contact, setContact] = useState("");
   const [infraSpec, setInfraSpec] = useState("4 vCPU · 8 GB RAM · systemd + HSM Ed25519");
+  const [kitTab, setKitTab] = useState<SetupKitTab>("docker");
   const [submitting, setSubmitting] = useState(false);
 
   const normalizedKey = pubKeyHex.trim().toLowerCase().replace(/^0x/, "");
@@ -78,6 +111,9 @@ export function BecomeSignerPage({
     account?.address && onChainState?.admin && account.address === onChainState.admin
   );
 
+  const cleanMoniker = moniker.trim() || "my-validator-01";
+  const regionSlug = extractRegionSlug(region);
+
   const applyCli = buildGnokeyCallCommand({
     remote: network.rpcUrl,
     chainId: network.chainId,
@@ -85,7 +121,7 @@ export function BecomeSignerPage({
     func: "ApplyAsSigner",
     args: [
       normalizedKey || "<64-hex-ed25519-pubkey>",
-      moniker.trim() || "my-validator-01",
+      cleanMoniker,
       organization.trim() || "Independent Validator",
       region,
       contact.trim() || "github.com/handle",
@@ -95,9 +131,41 @@ export function BecomeSignerPage({
     maxDeposit: "3000000ugnot",
   });
 
-  const onboardCmd = `./scripts/onboard-validator.sh --chain-id ${network.chainId} --oracle ${network.oracleRealm} --moniker "${
-    moniker.trim() || "my-signer-node"
-  }"`;
+  const setupSnippet = useMemo(() => {
+    if (kitTab === "systemd") {
+      return `# Run as root / sudo on Ubuntu or Debian VPS:
+git clone https://github.com/JustinX2016/AstroOracle.git
+cd AstroOracle
+sudo bash ./offchain/deploy/systemd-install-validator.sh \\
+  --chain-id ${network.chainId} \\
+  --oracle ${network.oracleRealm} \\
+  --moniker "${cleanMoniker}" \\
+  --region "${regionSlug}" \\
+  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \\
+  --bolt-urls "https://bolt.astroteam.site"`;
+    }
+    if (kitTab === "windows") {
+      return `# Windows PowerShell (generates offchain\\deploy\\secrets\\signer.seed + .env.validator):
+powershell -ExecutionPolicy Bypass -File .\\scripts\\onboard-validator.ps1 \`
+  -ChainId "${network.chainId}" \`
+  -Oracle "${network.oracleRealm}" \`
+  -Moniker "${cleanMoniker}" \`
+  -Region "${regionSlug}" \`
+  -Aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \`
+  -BoltUrls "https://bolt.astroteam.site"`;
+    }
+    return `# 1. Generate isolated Ed25519 keypair into offchain/deploy/secrets/signer.seed:
+bash ./scripts/onboard-validator.sh \\
+  --chain-id ${network.chainId} \\
+  --oracle ${network.oracleRealm} \\
+  --moniker "${cleanMoniker}" \\
+  --region "${regionSlug}" \\
+  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \\
+  --bolt-urls "https://bolt.astroteam.site"
+
+# 2. Launch hardened read-only non-root container:
+cd offchain/deploy && docker compose -f docker-compose.validator.yml up -d --build`;
+  }, [kitTab, network.chainId, network.oracleRealm, cleanMoniker, regionSlug]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,6 +202,9 @@ export function BecomeSignerPage({
   };
 
   const apps = registryState?.applications ?? [];
+  const activeCount = onChainState?.signer_count ?? validatorsReport?.allowed_count ?? 3;
+  const activeThreshold = onChainState?.threshold ?? validatorsReport?.threshold ?? 3;
+  const regionDist = validatorsReport?.region_distribution ?? {};
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -144,18 +215,50 @@ export function BecomeSignerPage({
           </div>
           <h1 className="hero-title">Become an AstroOracle Signer &amp; Validator</h1>
           <div className="hero-sub">
-            Join the M-of-N Ed25519 threshold quorum ({onChainState?.threshold ?? 3} of{" "}
-            {onChainState?.signer_count ?? 3} active &rarr; scaling to 3/5 and 5/9). On-chain registry:{" "}
+            Join the M-of-N Ed25519 threshold quorum ({activeThreshold} of {activeCount} active &rarr; scaling to 3/5 and 5/9). On-chain registry:{" "}
             <span className="mono">{truncateMiddle(registryRealm, 22, 12)}</span>
           </div>
         </div>
         <span className="badge status-pill-live">APPLICATIONS OPEN</span>
       </div>
 
+      {/* Phase H Committee Slots & Priority Regions */}
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Layers size={16} color="var(--cyan)" />
+            Phase H Committee Slots &amp; Priority Regions
+          </div>
+          <div className="row-gap" style={{ flexWrap: "wrap" }}>
+            <span className="badge badge-info mono">
+              Current: {activeThreshold}-of-{activeCount}
+            </span>
+            <span className="badge badge-ok mono">
+              Target: {activeCount < 5 ? "3-of-5" : "5-of-9"}
+            </span>
+          </div>
+        </div>
+        <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div className="small muted">
+            Zero GNOT staking required on signing keys. Priority onboarding goes to empty regions (highlighted below) for multi-continent failover:
+          </div>
+          <div className="phaseh-region-row">
+            {STANDARD_REGION_SLUGS.map((slug) => {
+              const cnt = regionDist[slug] ?? 0;
+              return (
+                <span key={slug} className={`phaseh-region-chip mono ${cnt === 0 ? "needed" : ""}`}>
+                  {slug}: {cnt} {cnt === 0 ? "(Needed)" : ""}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       <MofNEd25519Explainer
         compact
-        threshold={onChainState?.threshold ?? 3}
-        totalSigners={onChainState?.signer_count ?? 4}
+        threshold={activeThreshold}
+        totalSigners={activeCount || 4}
         signerLabels={onChainState?.signers?.map((s) => s.label || "signer")}
       />
 
@@ -168,7 +271,7 @@ export function BecomeSignerPage({
           </div>
           <div style={{ fontWeight: 600, marginTop: 8 }}>Dedicated 32-Byte Ed25519 Key</div>
           <div className="kpi-sub">
-            Generate via <span className="mono">astro-signer --keygen</span> cleanly isolated from validator staking keys.
+            Generate via <span className="mono">astro-signer -keygen</span> cleanly isolated from validator staking keys.
           </div>
         </SpotlightCard>
 
@@ -177,7 +280,7 @@ export function BecomeSignerPage({
             <span>Infrastructure &amp; SLA</span>
             <Server size={14} color="var(--cyan)" />
           </div>
-          <div style={{ fontWeight: 600, marginTop: 8 }}>2+ vCPU · 4 GB RAM · 99.9% Uptime</div>
+          <div style={{ fontWeight: 600, marginTop: 8 }}>1–2 vCPU · 1–4 GB RAM · 99.9% Uptime</div>
           <div className="kpi-sub">
             Zero-CGO Go daemon samples 8 public CEX feeds with &lt;200ms signing overhead.
           </div>
@@ -201,7 +304,7 @@ export function BecomeSignerPage({
           <div className="card-header">
             <div className="card-title">
               <ShieldCheck size={16} color="var(--brand-light)" />
-              Submit On-Chain Signer Application (`registry.ApplyAsSigner`)
+              Submit On-Chain Signer Application (<code>registry.ApplyAsSigner</code>)
             </div>
             <span className="badge badge-info">{network.chainId}</span>
           </div>
@@ -320,27 +423,64 @@ export function BecomeSignerPage({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => void copyText("Onboarding Command", onboardCmd)}
+              onClick={() => void copyText("Onboarding Command", setupSnippet)}
             >
               <Copy size={12} /> Copy
             </button>
           </div>
 
-          <p className="small muted" style={{ marginTop: 0 }}>
-            Generate an isolated Ed25519 keypair and spin up the hardened signer daemon in Docker or systemd:
-          </p>
+          <div className="kit-tabs" role="tablist" aria-label="Onboarding setup runtime">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kitTab === "docker"}
+              className={`kit-tab ${kitTab === "docker" ? "active" : ""}`}
+              onClick={() => setKitTab("docker")}
+            >
+              Docker (Hardened)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kitTab === "systemd"}
+              className={`kit-tab ${kitTab === "systemd" ? "active" : ""}`}
+              onClick={() => setKitTab("systemd")}
+            >
+              Linux systemd
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={kitTab === "windows"}
+              className={`kit-tab ${kitTab === "windows" ? "active" : ""}`}
+              onClick={() => setKitTab("windows")}
+            >
+              Windows PowerShell
+            </button>
+          </div>
 
-          <pre className="code-block" style={{ marginBottom: 12 }}>{`# 1. Generate a fresh Ed25519 keypair (only share the PUBKEY!)
-go run ./cmd/astro-signer --keygen
+          <pre className="code-block" style={{ marginBottom: 12 }}>{setupSnippet}</pre>
 
-# 2. Or use the automated validator bootstrap script
-${onboardCmd}`}</pre>
+          <div className="bolt-causality-box" style={{ marginBottom: 10 }}>
+            <div className="bolt-causality-row">
+              <span className="muted small">Federated Push Endpoints</span>
+              <span className="badge badge-ok">NAT / Firewall Friendly</span>
+            </div>
+            <div className="bolt-causality-row">
+              <span className="muted small">Pull Aggregator</span>
+              <code className="mono small">POST https://www.astroteam.site/api/pull/v1/submit</code>
+            </div>
+            <div className="bolt-causality-row">
+              <span className="muted small">Bolt Gateway</span>
+              <code className="mono small">POST https://bolt.astroteam.site/v1/bolt/observations</code>
+            </div>
+          </div>
 
           <div className="bolt-causality-box">
             <div className="bolt-causality-row">
               <span className="muted small">Current Committee</span>
               <span className="mono small" style={{ fontWeight: 600 }}>
-                {onChainState?.threshold ?? 3}-of-{onChainState?.signer_count ?? 3} Quorum
+                {activeThreshold}-of-{activeCount} Quorum
               </span>
             </div>
             <div className="bolt-causality-row">

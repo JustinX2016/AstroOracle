@@ -5,7 +5,12 @@ import { Sidebar } from "./components/Sidebar";
 import { ToastStack } from "./components/Toast";
 import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { callRealmViaAdena, connectAdena, isAdenaInstalled, switchAdenaNetwork } from "./lib/adena";
-import { fetchAggregatorHealth, fetchAggregatorMetrics, fetchAggregatorPrices } from "./lib/aggregator";
+import {
+  fetchAggregatorHealth,
+  fetchAggregatorMetrics,
+  fetchAggregatorPrices,
+  fetchAggregatorValidators,
+} from "./lib/aggregator";
 import {
   fetchBoltState,
   fetchChainStatus,
@@ -73,6 +78,7 @@ import type {
   PoRRealmState,
   RegistryRealmState,
   ToastMessage,
+  ValidatorsReport,
   VaultState,
 } from "./types/oracle";
 
@@ -268,6 +274,7 @@ export function App() {
   const [aggHealth, setAggHealth] = useState<AggregatorHealth | null>(null);
   const [bundles, setBundles] = useState<AggregatorBundle[]>([]);
   const [metrics, setMetrics] = useState<ParsedMetrics | null>(null);
+  const [validatorsReport, setValidatorsReport] = useState<ValidatorsReport | null>(null);
 
   const [account, setAccount] = useState<AdenaAccount | null>(null);
   const [loading, setLoading] = useState(false);
@@ -406,13 +413,14 @@ export function App() {
       if (offchainBusy) return;
       offchainInFlightRef.current = Date.now();
       try {
-        const [boltHealthRes, porHealthRes, healthRes, pricesRes, metricsRes] =
+        const [boltHealthRes, porHealthRes, healthRes, pricesRes, metricsRes, validatorsRes] =
           await Promise.allSettled([
             withDeadline(fetchBoltHealthSafe(activeNetwork.boltUrl), 8000, "Bolt health"),
             withDeadline(fetchPoRHealthSafe(activeNetwork.porUrl), 8000, "PoR health"),
             withDeadline(fetchAggregatorHealth(activeNetwork.aggregatorUrl), 8000, "Pull health"),
             withDeadline(fetchAggregatorPrices(activeNetwork.aggregatorUrl), 8000, "Pull prices"),
             withDeadline(fetchAggregatorMetrics(activeNetwork.aggregatorUrl), 8000, "Pull metrics"),
+            withDeadline(fetchAggregatorValidators(activeNetwork.aggregatorUrl), 8000, "Pull validators"),
           ]);
         setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
         setPoRHealth(porHealthRes.status === "fulfilled" ? porHealthRes.value : null);
@@ -420,6 +428,7 @@ export function App() {
         // Keep the last good bundles on a transient failure instead of blanking market prices.
         if (pricesRes.status === "fulfilled") setBundles(pricesRes.value.feeds);
         if (metricsRes.status === "fulfilled") setMetrics(metricsRes.value);
+        if (validatorsRes.status === "fulfilled") setValidatorsReport(validatorsRes.value);
       } finally {
         offchainInFlightRef.current = 0;
       }
@@ -867,6 +876,7 @@ export function App() {
                         aggHealth={aggHealth}
                         bundles={bundles}
                         metrics={metrics}
+                        validatorsReport={validatorsReport}
                         onNavigateTab={(tab) => navigate(tab)}
                       />
                     )}
@@ -876,6 +886,7 @@ export function App() {
                         network={activeNetwork}
                         onChainState={onChainState}
                         registryState={registryState}
+                        validatorsReport={validatorsReport}
                         account={account}
                         onApplyAsSigner={handleApplyAsSigner}
                         onReviewApplication={handleReviewApplication}
@@ -888,6 +899,7 @@ export function App() {
                       <GovernancePanel
                         network={activeNetwork}
                         onChainState={onChainState}
+                        validatorsReport={validatorsReport}
                         account={account}
                         onCallOracle={(func, args, label) =>
                           handleCallRealm(activeNetwork.oracleRealm, func, args, label)
