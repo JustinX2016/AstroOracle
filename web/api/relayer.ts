@@ -1,5 +1,7 @@
 import { handleSchedule } from "@vercel/schedules";
-import { runOnyxHeartbeatPush } from "./_lib/relayer.js";
+// Pre-bundled ESM build of ./_lib/relayer.ts (see scripts/build-relayer.mjs).
+// Avoids Vercel's ERR_REQUIRE_ESM when @cosmjs/crypto (CJS) requires @noble/hashes v2 (ESM-only).
+import { runOnyxHeartbeatPush } from "./_lib/relayer.bundle.mjs";
 
 export const maxDuration = 60;
 

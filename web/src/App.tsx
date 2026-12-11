@@ -155,23 +155,52 @@ function writeCachedOnChain(netId: string, realm: string, state: OnChainState): 
   }
 }
 
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 6000): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(
+    () => controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)),
+    timeoutMs
+  );
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} from ${url}`);
+    }
+    return (await resp.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function fetchBoltHealthSafe(boltUrl?: string): Promise<BoltHealth | null> {
   const base = (boltUrl || "/api/bolt").replace(/\/+$/, "");
-  const resp = await fetch(`${base}/health`);
-  if (!resp.ok) {
-    throw new Error(`Bolt health HTTP ${resp.status}`);
-  }
-  return (await resp.json()) as BoltHealth;
+  return fetchJsonWithTimeout<BoltHealth>(`${base}/health`);
 }
 
 async function fetchPoRHealthSafe(porUrl?: string): Promise<PoRHealth | null> {
   const base = (porUrl || "/api/por").replace(/\/+$/, "");
-  const resp = await fetch(`${base}/health`);
-  if (!resp.ok) {
-    throw new Error(`PoR health HTTP ${resp.status}`);
-  }
-  return (await resp.json()) as PoRHealth;
+  return fetchJsonWithTimeout<PoRHealth>(`${base}/health`);
 }
+
+// Hard upper bound per data source so one hung request can never freeze the whole refresh loop.
+function withDeadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (v) => {
+        window.clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+const REFRESH_SOURCE_DEADLINE_MS = 15000;
+const REFRESH_STALE_LOCK_MS = 25000;
 
 export function App() {
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
@@ -187,6 +216,8 @@ export function App() {
   );
   const [onChainError, setOnChainError] = useState<string | null>(null);
   const refreshInFlightRef = useRef(false);
+  const onchainStartedAtRef = useRef(0);
+  const offchainInFlightRef = useRef(0);
   const activeNetKeyRef = useRef(`${activeNetId}:${FALLBACK_NETWORKS[0].oracleRealm}`);
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [boltState, setBoltState] = useState<BoltRealmState | null>(null);
@@ -272,71 +303,86 @@ export function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
-    refreshInFlightRef.current = true;
-    setLoading(true);
+    // Two independent tracks: fast off-chain Pull-API prices must never wait on slow Onyx RPC.
+    const now = Date.now();
+    const offchainBusy =
+      offchainInFlightRef.current > 0 && now - offchainInFlightRef.current < REFRESH_STALE_LOCK_MS;
+    const onchainBusy =
+      refreshInFlightRef.current && now - onchainStartedAtRef.current < REFRESH_STALE_LOCK_MS;
+
     const netKey = `${activeNetwork.id}:${activeNetwork.oracleRealm}`;
     if (activeNetKeyRef.current !== netKey) {
       activeNetKeyRef.current = netKey;
       setOnChainState(readCachedOnChain(activeNetwork.id, activeNetwork.oracleRealm));
     }
-    try {
-      const [
-        statusRes,
-        oracleRes,
-        vaultRes,
-        boltRes,
-        boltHealthRes,
-        porRes,
-        porHealthRes,
-        registryRes,
-        healthRes,
-        pricesRes,
-        metricsRes,
-      ] = await Promise.allSettled([
-        fetchChainStatus(activeNetwork),
-        fetchOracleState(activeNetwork),
-        fetchVaultState(activeNetwork),
-        fetchBoltState(activeNetwork),
-        fetchBoltHealthSafe(activeNetwork.boltUrl),
-        fetchPoRState(activeNetwork),
-        fetchPoRHealthSafe(activeNetwork.porUrl),
-        fetchRegistryState(activeNetwork),
-        fetchAggregatorHealth(activeNetwork.aggregatorUrl),
-        fetchAggregatorPrices(activeNetwork.aggregatorUrl),
-        fetchAggregatorMetrics(activeNetwork.aggregatorUrl),
-      ]);
 
-      if (statusRes.status === "fulfilled") {
-        setChainStatus(statusRes.value);
+    const runOffchain = async () => {
+      if (offchainBusy) return;
+      offchainInFlightRef.current = Date.now();
+      try {
+        const [boltHealthRes, porHealthRes, healthRes, pricesRes, metricsRes] =
+          await Promise.allSettled([
+            withDeadline(fetchBoltHealthSafe(activeNetwork.boltUrl), 8000, "Bolt health"),
+            withDeadline(fetchPoRHealthSafe(activeNetwork.porUrl), 8000, "PoR health"),
+            withDeadline(fetchAggregatorHealth(activeNetwork.aggregatorUrl), 8000, "Pull health"),
+            withDeadline(fetchAggregatorPrices(activeNetwork.aggregatorUrl), 8000, "Pull prices"),
+            withDeadline(fetchAggregatorMetrics(activeNetwork.aggregatorUrl), 8000, "Pull metrics"),
+          ]);
+        setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
+        setPoRHealth(porHealthRes.status === "fulfilled" ? porHealthRes.value : null);
+        if (healthRes.status === "fulfilled") setAggHealth(healthRes.value);
+        // Keep the last good bundles on a transient failure instead of blanking market prices.
+        if (pricesRes.status === "fulfilled") setBundles(pricesRes.value.feeds);
+        if (metricsRes.status === "fulfilled") setMetrics(metricsRes.value);
+      } finally {
+        offchainInFlightRef.current = 0;
       }
+    };
 
-      if (oracleRes.status === "fulfilled") {
-        setOnChainState(oracleRes.value);
-        setOnChainError(null);
-        writeCachedOnChain(activeNetwork.id, activeNetwork.oracleRealm, oracleRes.value);
-      } else {
-        const rawMsg =
-          oracleRes.reason instanceof Error ? oracleRes.reason.message : String(oracleRes.reason);
-        const cleanMsg = /aborted|timeout/i.test(rawMsg)
-          ? "Onyx testnet RPC timed out — showing live Pull-API & last synced prices while retrying."
-          : rawMsg;
-        setOnChainError(cleanMsg);
+    const runOnchain = async () => {
+      if (onchainBusy) return;
+      refreshInFlightRef.current = true;
+      onchainStartedAtRef.current = Date.now();
+      setLoading(true);
+      try {
+        const [statusRes, oracleRes, vaultRes, boltRes, porRes, registryRes] =
+          await Promise.allSettled([
+            withDeadline(fetchChainStatus(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Chain status"),
+            withDeadline(fetchOracleState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Oracle state"),
+            withDeadline(fetchVaultState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Vault state"),
+            withDeadline(fetchBoltState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Bolt state"),
+            withDeadline(fetchPoRState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "PoR state"),
+            withDeadline(fetchRegistryState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Registry state"),
+          ]);
+
+        if (statusRes.status === "fulfilled") {
+          setChainStatus(statusRes.value);
+        }
+
+        if (oracleRes.status === "fulfilled") {
+          setOnChainState(oracleRes.value);
+          setOnChainError(null);
+          writeCachedOnChain(activeNetwork.id, activeNetwork.oracleRealm, oracleRes.value);
+        } else {
+          const rawMsg =
+            oracleRes.reason instanceof Error ? oracleRes.reason.message : String(oracleRes.reason);
+          const cleanMsg = /aborted|timeout|timed out/i.test(rawMsg)
+            ? "Onyx testnet RPC timed out — showing live Pull-API & last synced prices while retrying."
+            : rawMsg;
+          setOnChainError(cleanMsg);
+        }
+
+        if (vaultRes.status === "fulfilled") setVaultState(vaultRes.value);
+        if (boltRes.status === "fulfilled") setBoltState(boltRes.value);
+        if (porRes.status === "fulfilled") setPoRState(porRes.value);
+        if (registryRes.status === "fulfilled") setRegistryState(registryRes.value);
+      } finally {
+        refreshInFlightRef.current = false;
+        setLoading(false);
       }
+    };
 
-      setVaultState(vaultRes.status === "fulfilled" ? vaultRes.value : null);
-      setBoltState(boltRes.status === "fulfilled" ? boltRes.value : null);
-      setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
-      setPoRState(porRes.status === "fulfilled" ? porRes.value : null);
-      setPoRHealth(porHealthRes.status === "fulfilled" ? porHealthRes.value : null);
-      setRegistryState(registryRes.status === "fulfilled" ? registryRes.value : null);
-      setAggHealth(healthRes.status === "fulfilled" ? healthRes.value : null);
-      setBundles(pricesRes.status === "fulfilled" ? pricesRes.value.feeds : []);
-      setMetrics(metricsRes.status === "fulfilled" ? metricsRes.value : null);
-    } finally {
-      refreshInFlightRef.current = false;
-      setLoading(false);
-    }
+    await Promise.all([runOffchain(), runOnchain()]);
   }, [activeNetwork]);
 
   useEffect(() => {
