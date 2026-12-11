@@ -8,9 +8,13 @@ export interface AstroOracleConfig {
   boltRealm?: string;
   porRealm?: string;
   registryRealm?: string;
+  vrfRealm?: string;
+  functionsRealm?: string;
   aggregatorUrl?: string;
   boltUrl?: string;
   porUrl?: string;
+  vrfUrl?: string;
+  functionsUrl?: string;
   requestTimeoutMs?: number;
   /** Maximum retries on transient network / 429 / 5xx errors for read requests (default: 2). */
   maxRetries?: number;
@@ -462,16 +466,293 @@ export interface SignerApplication {
   moniker: string;
   organization: string;
   region: string;
+  region_label?: string;
   contact: string;
   infra_spec: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  endpoint_url?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
   review_note: string;
   applied_height: number;
   applied_time: number;
+  updated_height?: number;
 }
 
 export interface RegistryRealmState {
   total_applications: number;
   admin: string;
+  oracle_threshold?: number;
+  active_oracle_signers?: number;
+  target_stage?: string;
+  region_counts?: Record<string, number>;
   applications: SignerApplication[];
+}
+
+export interface SignerWithdrawMsgParams {
+  caller: string;
+  pubKeyHex: string;
+  send?: string;
+  registryRealm?: string;
+}
+
+export interface SignerReviewMsgParams {
+  caller: string;
+  pubKeyHex: string;
+  status: "APPROVED" | "REJECTED";
+  note: string;
+  send?: string;
+  registryRealm?: string;
+}
+
+export interface VrfHealth {
+  status: string;
+  mode: string;
+  scheme: string;
+  domain: string;
+  isolated_keys?: boolean;
+  chain_id: string;
+  realm_path: string;
+  vrf_realm?: string;
+  threshold: number;
+  allowed_signers: number;
+}
+
+export interface VrfSignerProof {
+  pub_key_hex: string;
+  signature_hex: string;
+}
+
+export interface VrfProveParams {
+  request_id: string | number | bigint;
+  seed: string;
+  requester: string;
+  request_height: string | number | bigint;
+  num_words: number;
+  vrf_realm?: string;
+}
+
+export interface VrfProveResponse {
+  domain: string;
+  scheme: string;
+  chain_id: string;
+  vrf_realm: string;
+  request_id: string;
+  seed: string;
+  requester: string;
+  request_height: string;
+  num_words: number;
+  input_digest_hex: string;
+  output_hex: string;
+  words: string[];
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  proofs: VrfSignerProof[];
+  packed_proofs: string;
+}
+
+export interface VrfVerifyResponse {
+  valid: boolean;
+  quorum_met: boolean;
+  output_matched: boolean;
+  verified_count: number;
+  authorized_count: number;
+  threshold: number;
+  input_digest_hex: string;
+  output_hex: string;
+  words: string[];
+  signers: string[];
+  reason?: string;
+}
+
+export interface VrfRequestRecord {
+  id: number;
+  requester: string;
+  seed: string;
+  memo?: string;
+  num_words: number;
+  min_signers?: number;
+  request_height: number;
+  request_time: number;
+  status: "PENDING" | "FULFILLED" | "CANCELLED";
+  output_hex?: string;
+  words?: string[];
+  fulfill_height?: number;
+  fulfill_time?: number;
+  signer_count?: number;
+}
+
+export interface VrfRealmState {
+  chain_id: string;
+  realm_path: string;
+  paused: boolean;
+  min_confirm_blocks: number;
+  max_fulfill_blocks: number;
+  threshold: number;
+  signer_count: number;
+  total_requests: number;
+  active_count: number;
+  fulfilled_count: number;
+  cancelled_count: number;
+  active_requests: VrfRequestRecord[];
+  recent_requests: VrfRequestRecord[];
+}
+
+export interface VrfRequestMsgParams {
+  caller: string;
+  seed: string;
+  numWords: number;
+  memo?: string;
+  send?: string;
+  vrfRealm?: string;
+}
+
+export interface VrfFulfillMsgParams {
+  caller: string;
+  requestId: string | number | bigint;
+  packedProofs: string;
+  send?: string;
+  vrfRealm?: string;
+}
+
+export interface VrfCancelMsgParams {
+  caller: string;
+  requestId: string | number | bigint;
+  send?: string;
+  vrfRealm?: string;
+}
+
+export type FunctionValueType = "STRING" | "UINT64" | "INT64" | "BOOL";
+
+export interface FunctionsHealth {
+  status: string;
+  mode: string;
+  domain: string;
+  isolated_keys?: boolean;
+  chain_id: string;
+  realm_path: string;
+  functions_realm?: string;
+  threshold: number;
+  allowed_signers: number;
+  allowed_hosts: string[];
+}
+
+export interface FunctionPresetItem {
+  id: string;
+  label: string;
+  description: string;
+  url: string;
+  json_path: string;
+  value_type: FunctionValueType;
+}
+
+export interface FunctionsPresetsResponse {
+  presets: FunctionPresetItem[];
+  allowed_hosts: string[];
+}
+
+export interface FunctionSignerAttestation {
+  timestamp: number;
+  pub_key_hex: string;
+  signature_hex: string;
+}
+
+export interface FunctionExecuteParams {
+  request_id?: string | number | bigint;
+  url: string;
+  json_path: string;
+  value_type: FunctionValueType;
+  functions_realm?: string;
+}
+
+export interface FunctionsExecuteResponse {
+  domain: string;
+  chain_id: string;
+  functions_realm: string;
+  request_id: string;
+  url: string;
+  json_path: string;
+  value_type: FunctionValueType;
+  http_status: number;
+  result_value: string;
+  timestamp: number;
+  digest_hex: string;
+  latency_ms: number;
+  threshold: number;
+  signer_count: number;
+  quorum_met: boolean;
+  attestations: FunctionSignerAttestation[];
+  packed_attestations: string;
+}
+
+export interface FunctionsVerifyResponse {
+  valid: boolean;
+  quorum_met: boolean;
+  spread_sec: number;
+  verified_count: number;
+  authorized_count: number;
+  threshold: number;
+  signers: string[];
+  reason?: string;
+}
+
+export interface FunctionRequestRecord {
+  id: number;
+  requester: string;
+  url: string;
+  json_path: string;
+  value_type: FunctionValueType;
+  memo?: string;
+  min_signers?: number;
+  request_height: number;
+  request_time: number;
+  status: "PENDING" | "FULFILLED" | "CANCELLED";
+  http_status?: number;
+  result_value?: string;
+  fulfill_time?: number;
+  fulfill_height?: number;
+  signer_count?: number;
+}
+
+export interface FunctionsRealmState {
+  chain_id: string;
+  realm_path: string;
+  paused: boolean;
+  max_age_sec: number;
+  max_spread_sec: number;
+  max_fulfill_blocks: number;
+  threshold: number;
+  signer_count: number;
+  total_requests: number;
+  active_count: number;
+  fulfilled_count: number;
+  cancelled_count: number;
+  active_requests: FunctionRequestRecord[];
+  recent_requests: FunctionRequestRecord[];
+}
+
+export interface FunctionSendMsgParams {
+  caller: string;
+  url: string;
+  jsonPath: string;
+  valueType: FunctionValueType;
+  memo?: string;
+  send?: string;
+  functionsRealm?: string;
+}
+
+export interface FunctionFulfillMsgParams {
+  caller: string;
+  requestId: string | number | bigint;
+  httpStatus: number;
+  resultValue: string;
+  packedAttestations: string;
+  send?: string;
+  functionsRealm?: string;
+}
+
+export interface FunctionCancelMsgParams {
+  caller: string;
+  requestId: string | number | bigint;
+  send?: string;
+  functionsRealm?: string;
 }

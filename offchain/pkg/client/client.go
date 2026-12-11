@@ -103,6 +103,10 @@ type httpStatusError struct {
 	body   string
 }
 
+func (e *httpStatusError) StatusCode() int {
+	return e.status
+}
+
 func (e *httpStatusError) Error() string {
 	if e.body != "" {
 		return fmt.Sprintf("aggregator HTTP %d: %s", e.status, e.body)

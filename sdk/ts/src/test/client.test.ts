@@ -893,3 +893,189 @@ test("SDK v2 features: Bolt state normalization, fresh Pull, 0-gas qeval parsers
     await new Promise<void>((resolve) => badRpcSrv.close(() => resolve()));
   }
 });
+
+test("SDK v0.3.0 supports registry_v2, Astro VRF, and Astro Functions builders & API", async () => {
+  assert.ok(ONYX_TESTNET_PRESET.registryRealm?.endsWith("/registry_v2"));
+  assert.ok(ONYX_TESTNET_PRESET.vrfRealm?.endsWith("/vrf"));
+  assert.ok(ONYX_TESTNET_PRESET.functionsRealm?.endsWith("/functions"));
+  assert.equal(ONYX_TESTNET_PRESET.vrfUrl, "https://www.astroteam.site/api/vrf");
+  assert.equal(ONYX_TESTNET_PRESET.functionsUrl, "https://www.astroteam.site/api/functions");
+
+  const srv = http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.method === "POST" && req.url === "/vrf/v1/prove") {
+      res.end(
+        JSON.stringify({
+          domain: "ASTRO_VRF_V1",
+          scheme: "deterministic-ed25519-m-of-n",
+          chain_id: "onyx-1",
+          vrf_realm: ONYX_TESTNET_PRESET.vrfRealm,
+          request_id: "5",
+          seed: "lootbox-1",
+          requester: "g1user",
+          request_height: "1780500",
+          num_words: 4,
+          input_digest_hex: "aa",
+          output_hex: "bb",
+          words: ["1", "2", "3", "4"],
+          threshold: 3,
+          signer_count: 3,
+          quorum_met: true,
+          proofs: [],
+          packed_proofs: "pk1,sig1;pk2,sig2;pk3,sig3",
+        })
+      );
+      return;
+    }
+    if (req.method === "POST" && req.url === "/functions/v1/execute") {
+      res.end(
+        JSON.stringify({
+          domain: "ASTRO_FUNC_V1",
+          chain_id: "onyx-1",
+          functions_realm: ONYX_TESTNET_PRESET.functionsRealm,
+          request_id: "9",
+          url: "https://www.astroteam.site/api/pull/health",
+          json_path: "$.status",
+          value_type: "STRING",
+          http_status: 200,
+          result_value: "ok",
+          timestamp: 1796985000,
+          digest_hex: "cc",
+          latency_ms: 12,
+          threshold: 3,
+          signer_count: 3,
+          quorum_met: true,
+          attestations: [],
+          packed_attestations: "1796985000,pk1,sig1",
+        })
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  });
+
+  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  const addr = srv.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  try {
+    const client = AstroOracleClient.forOnyx({
+      vrfUrl: `http://127.0.0.1:${port}/vrf`,
+      functionsUrl: `http://127.0.0.1:${port}/functions`,
+    });
+
+    const applyV2 = client.buildSignerApplyMessage({
+      caller: "g1op",
+      pubKeyHex: "11".repeat(32),
+      moniker: "op-v2",
+      organization: "AstroLab",
+      region: "ap-southeast",
+      contact: "gh",
+      infraSpec: "4vcpu",
+      endpointUrl: "https://op.example.com",
+    });
+    assert.equal(applyV2.value.args.length, 7);
+    assert.equal(applyV2.value.args[6], "https://op.example.com");
+
+    const applyV1 = client.buildSignerApplyMessage({
+      caller: "g1op",
+      pubKeyHex: "11".repeat(32),
+      moniker: "op-v1",
+      organization: "AstroLab",
+      region: "ap-southeast",
+      contact: "gh",
+      infraSpec: "4vcpu",
+      endpointUrl: "https://ignored.example.com",
+      registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
+    });
+    assert.equal(applyV1.value.args.length, 6);
+
+    const withdrawMsg = client.buildSignerWithdrawMessage({
+      caller: "g1op",
+      pubKeyHex: "11".repeat(32),
+    });
+    assert.equal(withdrawMsg.value.func, "WithdrawApplication");
+    assert.deepEqual(withdrawMsg.value.args, ["11".repeat(32)]);
+
+    assert.throws(
+      () =>
+        client.buildVrfRequestMessage({
+          caller: "g1u",
+          seed: "s",
+          numWords: 9,
+        }),
+      RangeError
+    );
+    const vrfReqMsg = client.buildVrfRequestMessage({
+      caller: "g1u",
+      seed: "lootbox-1",
+      numWords: 4,
+      memo: "m1",
+    });
+    assert.equal(vrfReqMsg.value.func, "RequestRandomWords");
+    assert.deepEqual(vrfReqMsg.value.args, ["lootbox-1", "4", "m1"]);
+
+    const proved = await client.proveVrf({
+      request_id: 5,
+      seed: "lootbox-1",
+      requester: "g1user",
+      request_height: 1780500,
+      num_words: 4,
+    });
+    const vrfFulfillMsg = client.buildVrfFulfillMessage({
+      caller: "g1keeper",
+      requestId: proved.request_id,
+      packedProofs: proved.packed_proofs,
+    });
+    assert.equal(vrfFulfillMsg.value.func, "FulfillRandomWords");
+    assert.deepEqual(vrfFulfillMsg.value.args, ["5", proved.packed_proofs]);
+
+    assert.throws(
+      () =>
+        client.buildFunctionSendMessage({
+          caller: "g1u",
+          url: "https://www.astroteam.site/api/pull/health",
+          jsonPath: "   ",
+          valueType: "STRING",
+        }),
+      /non-empty/
+    );
+    const fnSendMsg = client.buildFunctionSendMessage({
+      caller: "g1u",
+      url: "https://www.astroteam.site/api/pull/health",
+      jsonPath: "$.status",
+      valueType: "STRING",
+    });
+    assert.equal(fnSendMsg.value.func, "SendRequest");
+    assert.deepEqual(fnSendMsg.value.args, [
+      "https://www.astroteam.site/api/pull/health",
+      "$.status",
+      "STRING",
+      "",
+    ]);
+
+    const executed = await client.executeFunction({
+      request_id: 9,
+      url: "https://www.astroteam.site/api/pull/health",
+      json_path: "$.status",
+      value_type: "STRING",
+    });
+    const fnFulfillMsg = client.buildFunctionFulfillMessage({
+      caller: "g1keeper",
+      requestId: executed.request_id,
+      httpStatus: executed.http_status,
+      resultValue: executed.result_value,
+      packedAttestations: executed.packed_attestations,
+    });
+    assert.equal(fnFulfillMsg.value.func, "FulfillRequest");
+    assert.deepEqual(fnFulfillMsg.value.args, [
+      "9",
+      "200",
+      "ok",
+      executed.packed_attestations,
+    ]);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

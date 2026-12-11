@@ -1,0 +1,21 @@
+[Unit]
+Description=AstroOracle v2 Onyx Heartbeat & Deviation Relayer (One-Shot)
+After=network-online.target astrooracle-api.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/astrooracle
+EnvironmentFile=/etc/astrooracle/api.env
+EnvironmentFile=/etc/astrooracle/relayer.env
+ExecStart=/usr/bin/node /opt/astrooracle/relayer-cli.bundle.mjs
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/astrooracle
+
+[Install]
+WantedBy=multi-user.target

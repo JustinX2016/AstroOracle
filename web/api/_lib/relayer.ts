@@ -205,10 +205,18 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
 
       // Trim to exact M freshest signatures to cut ~25% batch verification gas.
       freshObs.sort((a, b) =>
-        b.timestamp !== a.timestamp ? b.timestamp - a.timestamp : a.pub_key_hex.localeCompare(b.pub_key_hex)
+        b.timestamp !== a.timestamp
+          ? b.timestamp - a.timestamp
+          : a.pub_key_hex < b.pub_key_hex
+          ? -1
+          : a.pub_key_hex > b.pub_key_hex
+          ? 1
+          : 0
       );
       const selectedObs = freshObs.slice(0, requiredQuorum);
-      selectedObs.sort((a, b) => a.pub_key_hex.localeCompare(b.pub_key_hex));
+      selectedObs.sort((a, b) =>
+        a.pub_key_hex < b.pub_key_hex ? -1 : a.pub_key_hex > b.pub_key_hex ? 1 : 0
+      );
 
       const selectedPrice = medianSortedNumber(selectedObs.map((o) => o.price).sort((a, b) => a - b));
       const selectedTs = medianSortedNumber(selectedObs.map((o) => o.timestamp).sort((a, b) => a - b));
@@ -277,9 +285,13 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
     const gasFeeUgnot = Math.max(50_000, Math.ceil(Number(gasWanted) / 1000) * 3);
     const maxDeposit = new Map<string, number>([["ugnot", 5_000_000]]);
 
+    const batchFunc = cfg.realmPath.endsWith("/oracle_v2")
+      ? "UpdatePricesBatchPackedBestEffort"
+      : "UpdatePricesBatchPacked";
+
     const res = await wallet.callMethod(
       cfg.realmPath,
-      "UpdatePricesBatchPacked",
+      batchFunc,
       [packedBatch],
       TransactionEndpoint.BROADCAST_TX_COMMIT,
       undefined,

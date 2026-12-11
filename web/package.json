@@ -15,7 +15,7 @@
     "zod": "^4.6.7"
   },
   "dependencies": {
-    "@gnolang/gno-js-client": "^4.0.0",
+    "@gnolang/gno-js-client": "^4.1.0",
     "@gnolang/tm2-js-client": "^4.0.0",
     "@vercel/functions": "^3.12.2",
     "@vercel/schedules": "^0.0.3",

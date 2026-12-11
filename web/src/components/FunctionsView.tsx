@@ -72,8 +72,8 @@ export function FunctionsView({
     functionsHealth?.allowed_hosts ?? []
   );
   const [requestId, setRequestId] = useState("1");
-  const [url, setUrl] = useState("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT");
-  const [jsonPath, setJsonPath] = useState("price");
+  const [url, setUrl] = useState("https://api.exchange.coinbase.com/products/BTC-USD/ticker");
+  const [jsonPath, setJsonPath] = useState("$.price");
   const [valueType, setValueType] = useState<"STRING" | "UINT64" | "INT64" | "BOOL">("STRING");
   const [memo, setMemo] = useState("");
 
@@ -422,7 +422,7 @@ export function FunctionsView({
                 className="input mono"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT"
+                placeholder="https://api.exchange.coinbase.com/products/BTC-USD/ticker"
               />
             </div>
 
@@ -432,7 +432,7 @@ export function FunctionsView({
                 className="input mono"
                 value={jsonPath}
                 onChange={(e) => setJsonPath(e.target.value)}
-                placeholder="price"
+                placeholder="$.price"
               />
             </div>
 

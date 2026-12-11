@@ -1,0 +1,12 @@
+[Unit]
+Description=Run AstroOracle v2 Onyx Relayer every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+AccuracySec=30s
+Persistent=true
+Unit=astrooracle-relayer.service
+
+[Install]
+WantedBy=timers.target

@@ -21,7 +21,8 @@ $Targets = @(
     @{ Name = "astro-signer.exe";     Pkg = "./cmd/astro-signer" },
     @{ Name = "astro-bolt.exe";       Pkg = "./cmd/astro-bolt" },
     @{ Name = "astro-aggregator.exe"; Pkg = "./cmd/astro-aggregator" },
-    @{ Name = "astro-relayer.exe";    Pkg = "./cmd/astro-relayer" }
+    @{ Name = "astro-relayer.exe";    Pkg = "./cmd/astro-relayer" },
+    @{ Name = "astro-keeper.exe";     Pkg = "./cmd/astro-keeper" }
 )
 
 Push-Location $OffchainDir

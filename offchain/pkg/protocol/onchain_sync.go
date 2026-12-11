@@ -85,64 +85,64 @@ func hasABCIError(raw json.RawMessage) bool {
 	return s != "" && s != "null" && s != `""` && s != "{}"
 }
 
-// FetchOnChainCommittee queries <realmPath>.ExportStateJSON() via ABCI vm/qeval and returns validated active signers.
-func FetchOnChainCommittee(
+// QueryRealmString evaluates <realmPath>.<expr> via ABCI vm/qeval and returns the unwrapped string result.
+func QueryRealmString(
 	ctx context.Context,
 	httpClient *http.Client,
-	rpcURL, realmPath string,
-) (CommitteeState, error) {
-	if strings.TrimSpace(rpcURL) == "" || strings.TrimSpace(realmPath) == "" {
-		return CommitteeState{}, errors.New("protocol: rpcURL and realmPath are required")
+	rpcURL, realmPath, expr string,
+) (string, error) {
+	if strings.TrimSpace(rpcURL) == "" || strings.TrimSpace(realmPath) == "" || strings.TrimSpace(expr) == "" {
+		return "", errors.New("protocol: rpcURL, realmPath, and expr are required")
 	}
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
 
-	expr := fmt.Sprintf("%s.ExportStateJSON()", strings.TrimSpace(realmPath))
+	fullExpr := fmt.Sprintf("%s.%s", strings.TrimSpace(realmPath), strings.TrimSpace(expr))
 	reqBody, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "abci_query",
 		"params": map[string]string{
 			"path": "vm/qeval",
-			"data": base64.StdEncoding.EncodeToString([]byte(expr)),
+			"data": base64.StdEncoding.EncodeToString([]byte(fullExpr)),
 		},
 	})
 	if err != nil {
-		return CommitteeState{}, err
+		return "", err
 	}
 
 	target := strings.TrimRight(strings.TrimSpace(rpcURL), "/") + "/"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(reqBody))
 	if err != nil {
-		return CommitteeState{}, err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return CommitteeState{}, err
+		return "", err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return CommitteeState{}, fmt.Errorf("protocol: rpc %s returned HTTP %d", rpcURL, resp.StatusCode)
+		return "", fmt.Errorf("protocol: rpc %s returned HTTP %d", rpcURL, resp.StatusCode)
 	}
 
 	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return CommitteeState{}, err
+		return "", err
 	}
 
 	var parsed abciRPCResponse
 	if err := json.Unmarshal(rawBytes, &parsed); err != nil {
-		return CommitteeState{}, fmt.Errorf("protocol: decode rpc json: %w", err)
+		return "", fmt.Errorf("protocol: decode rpc json: %w", err)
 	}
 	if parsed.Error != nil {
-		return CommitteeState{}, fmt.Errorf("protocol: rpc error %s (%s)", parsed.Error.Message, parsed.Error.Data)
+		return "", fmt.Errorf("protocol: rpc error %s (%s)", parsed.Error.Message, parsed.Error.Data)
 	}
 	if parsed.Result == nil || parsed.Result.Response == nil {
-		return CommitteeState{}, errors.New("protocol: missing abci_query response")
+		return "", errors.New("protocol: missing abci_query response")
 	}
 
 	var b64Data, errLog string
@@ -158,14 +158,67 @@ func FetchOnChainCommittee(
 	}
 
 	if hasABCIError(abciErr) || strings.TrimSpace(b64Data) == "" {
-		return CommitteeState{}, fmt.Errorf("protocol: abci_query failed (%s)", errLog)
+		return "", fmt.Errorf("protocol: abci_query failed (%s)", errLog)
 	}
 
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64Data))
 	if err != nil {
-		return CommitteeState{}, fmt.Errorf("protocol: decode base64 abci data: %w", err)
+		return "", fmt.Errorf("protocol: decode base64 abci data: %w", err)
 	}
-	innerJSON := unwrapGnoQEvalString(string(decoded))
+	return unwrapGnoQEvalString(string(decoded)), nil
+}
+
+// QueryLatestBlockHeight fetches the latest block height from Tendermint /status.
+func QueryLatestBlockHeight(ctx context.Context, httpClient *http.Client, rpcURL string) (int64, error) {
+	cleanRPC := strings.TrimRight(strings.TrimSpace(rpcURL), "/")
+	if cleanRPC == "" {
+		return 0, errors.New("protocol: rpcURL is required")
+	}
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cleanRPC+"/status", nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("protocol: rpc /status returned HTTP %d", resp.StatusCode)
+	}
+	var payload struct {
+		Result *struct {
+			SyncInfo struct {
+				LatestBlockHeight string `json:"latest_block_height"`
+			} `json:"sync_info"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
+		return 0, fmt.Errorf("protocol: decode /status json: %w", err)
+	}
+	if payload.Result == nil {
+		return 0, errors.New("protocol: missing /status result")
+	}
+	h, err := strconv.ParseInt(strings.TrimSpace(payload.Result.SyncInfo.LatestBlockHeight), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("protocol: invalid latest_block_height %q: %w", payload.Result.SyncInfo.LatestBlockHeight, err)
+	}
+	return h, nil
+}
+
+// FetchOnChainCommittee queries <realmPath>.ExportStateJSON() via ABCI vm/qeval and returns validated active signers.
+func FetchOnChainCommittee(
+	ctx context.Context,
+	httpClient *http.Client,
+	rpcURL, realmPath string,
+) (CommitteeState, error) {
+	innerJSON, err := QueryRealmString(ctx, httpClient, rpcURL, realmPath, "ExportStateJSON()")
+	if err != nil {
+		return CommitteeState{}, err
+	}
 
 	var state CommitteeState
 	if err := json.Unmarshal([]byte(innerJSON), &state); err != nil {

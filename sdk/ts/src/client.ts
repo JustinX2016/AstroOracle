@@ -17,6 +17,16 @@ import type {
   ExecuteMessagesParams,
   FeedHistoryResponse,
   ForceSyncPriceParams,
+  FunctionCancelMsgParams,
+  FunctionExecuteParams,
+  FunctionFulfillMsgParams,
+  FunctionRequestRecord,
+  FunctionSendMsgParams,
+  FunctionsExecuteResponse,
+  FunctionsHealth,
+  FunctionsPresetsResponse,
+  FunctionsRealmState,
+  FunctionsVerifyResponse,
   OnChainPriceResult,
   OnChainState,
   OnChainTwapResult,
@@ -26,11 +36,22 @@ import type {
   PullOptions,
   RegisterFeedV2Params,
   RegistryRealmState,
+  SignerReviewMsgParams,
+  SignerWithdrawMsgParams,
   SubscribeBoltStreamOptions,
   UpdateFeedConfigV2Params,
   VaultState,
   VerifiedBundleResult,
   VerifyBundleOptions,
+  VrfCancelMsgParams,
+  VrfFulfillMsgParams,
+  VrfHealth,
+  VrfProveParams,
+  VrfProveResponse,
+  VrfRealmState,
+  VrfRequestMsgParams,
+  VrfRequestRecord,
+  VrfVerifyResponse,
 } from "./types.js";
 
 export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
@@ -40,10 +61,14 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
   boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
   porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
-  registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
+  registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
+  vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
+  functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
   aggregatorUrl: "https://www.astroteam.site/api/pull",
   boltUrl: "https://www.astroteam.site/api/bolt",
   porUrl: "https://www.astroteam.site/api/por",
+  vrfUrl: "https://www.astroteam.site/api/vrf",
+  functionsUrl: "https://www.astroteam.site/api/functions",
 };
 
 const DEFAULT_MAX_AGE_SEC = 60;
@@ -166,6 +191,8 @@ export class AstroOracleClient {
       aggregatorUrl: config.aggregatorUrl ? config.aggregatorUrl.replace(/\/+$/, "") : undefined,
       boltUrl: config.boltUrl ? config.boltUrl.replace(/\/+$/, "") : undefined,
       porUrl: config.porUrl ? config.porUrl.replace(/\/+$/, "") : undefined,
+      vrfUrl: config.vrfUrl ? config.vrfUrl.replace(/\/+$/, "") : undefined,
+      functionsUrl: config.functionsUrl ? config.functionsUrl.replace(/\/+$/, "") : undefined,
     };
     this.rpcEndpoints = rpcEndpoints;
     this.timeoutMs = config.requestTimeoutMs ?? 8000;
@@ -679,7 +706,7 @@ export class AstroOracleClient {
     });
   }
 
-  /** Builds an Adena `/vm.m_call` message for `registry.ApplyAsSigner`. */
+  /** Builds an Adena `/vm.m_call` message for `registry.ApplyAsSigner` (6 args v1, 7 args v2). */
   buildSignerApplyMessage(params: {
     caller: string;
     pubKeyHex: string;
@@ -688,9 +715,36 @@ export class AstroOracleClient {
     region: string;
     contact: string;
     infraSpec: string;
+    endpointUrl?: string;
     send?: string;
     registryRealm?: string;
   }): AdenaMessage {
+    const pkgPath = params.registryRealm ?? this.config.registryRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: registryRealm is not configured");
+    }
+    const baseArgs = [
+      params.pubKeyHex,
+      params.moniker,
+      params.organization,
+      params.region,
+      params.contact,
+      params.infraSpec,
+    ];
+    const args = pkgPath.endsWith("/registry_v2")
+      ? [...baseArgs, params.endpointUrl ?? ""]
+      : baseArgs;
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "ApplyAsSigner",
+      args,
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `registry_v2.WithdrawApplication`. */
+  buildSignerWithdrawMessage(params: SignerWithdrawMsgParams): AdenaMessage {
     const pkgPath = params.registryRealm ?? this.config.registryRealm;
     if (!pkgPath) {
       throw new Error("AstroOracleClient: registryRealm is not configured");
@@ -699,15 +753,265 @@ export class AstroOracleClient {
       caller: params.caller,
       send: params.send,
       pkgPath,
-      func: "ApplyAsSigner",
+      func: "WithdrawApplication",
+      args: [params.pubKeyHex],
+    });
+  }
+
+  /** Builds an Admin `/vm.m_call` message for `ReviewApplication`. */
+  buildSignerReviewMessage(params: SignerReviewMsgParams): AdenaMessage {
+    const pkgPath = params.registryRealm ?? this.config.registryRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: registryRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "ReviewApplication",
+      args: [params.pubKeyHex, params.status, params.note],
+    });
+  }
+
+  /** Fetches health and quorum metadata from Astro VRF API (`GET /health`). */
+  async fetchVrfHealth(): Promise<VrfHealth> {
+    const base = this.requireVrfUrl();
+    return this.fetchJson<VrfHealth>(`${base}/health`);
+  }
+
+  /** Generates a deterministic M-of-N Ed25519 VRF proof bundle (`POST /v1/prove`). */
+  async proveVrf(params: VrfProveParams): Promise<VrfProveResponse> {
+    const base = this.requireVrfUrl();
+    if (!Number.isInteger(params.num_words) || params.num_words < 1 || params.num_words > 8) {
+      throw new RangeError(`proveVrf: num_words must be 1..8, got ${params.num_words}`);
+    }
+    return this.fetchJson<VrfProveResponse>(
+      `${base}/v1/prove`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          request_id: String(params.request_id),
+          seed: params.seed,
+          requester: params.requester,
+          request_height: String(params.request_height),
+          num_words: params.num_words,
+          ...(params.vrf_realm ? { vrf_realm: params.vrf_realm } : {}),
+        }),
+      },
+      false
+    );
+  }
+
+  /** Verifies an off-chain Astro VRF proof bundle (`POST /v1/verify`). */
+  async verifyVrfProof(payload: VrfProveResponse): Promise<VrfVerifyResponse> {
+    const base = this.requireVrfUrl();
+    return this.fetchJson<VrfVerifyResponse>(
+      `${base}/v1/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      false
+    );
+  }
+
+  /** Queries `vrf.ExportVRFJSON()` on Gno.land. */
+  async getVrfState(realmPath = this.config.vrfRealm): Promise<VrfRealmState> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: vrfRealm is required for getVrfState()");
+    }
+    const json = await this.qEval(realmPath, "ExportVRFJSON()");
+    return JSON.parse(json) as VrfRealmState;
+  }
+
+  /** Queries `vrf.GetRequestJSON(id)` on Gno.land. */
+  async getVrfRequest(
+    requestId: number | bigint,
+    realmPath = this.config.vrfRealm
+  ): Promise<VrfRequestRecord | null> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: vrfRealm is required for getVrfRequest()");
+    }
+    const idBig = toBigIntArg(requestId, "requestId");
+    const raw = await this.qEval(realmPath, `GetRequestJSON(${idBig})`);
+    const parsed = JSON.parse(raw) as { found: boolean; request?: VrfRequestRecord };
+    return parsed.found && parsed.request ? parsed.request : null;
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `vrf.RequestRandomWords` (3 args). */
+  buildVrfRequestMessage(params: VrfRequestMsgParams): AdenaMessage {
+    const pkgPath = params.vrfRealm ?? this.config.vrfRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: vrfRealm is not configured");
+    }
+    if (!Number.isInteger(params.numWords) || params.numWords < 1 || params.numWords > 8) {
+      throw new RangeError(`buildVrfRequestMessage: numWords must be 1..8, got ${params.numWords}`);
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "RequestRandomWords",
+      args: [params.seed, String(params.numWords), params.memo ?? ""],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `vrf.FulfillRandomWords` (2 args). */
+  buildVrfFulfillMessage(params: VrfFulfillMsgParams): AdenaMessage {
+    const pkgPath = params.vrfRealm ?? this.config.vrfRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: vrfRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "FulfillRandomWords",
+      args: [String(params.requestId), params.packedProofs],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `vrf.CancelExpiredRequest` (1 arg). */
+  buildVrfCancelMessage(params: VrfCancelMsgParams): AdenaMessage {
+    const pkgPath = params.vrfRealm ?? this.config.vrfRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: vrfRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "CancelExpiredRequest",
+      args: [String(params.requestId)],
+    });
+  }
+
+  /** Fetches health and allowlisted hosts from Astro Functions API (`GET /health`). */
+  async fetchFunctionsHealth(): Promise<FunctionsHealth> {
+    const base = this.requireFunctionsUrl();
+    return this.fetchJson<FunctionsHealth>(`${base}/health`);
+  }
+
+  /** Fetches built-in allowlisted presets from Astro Functions API (`GET /v1/presets`). */
+  async fetchFunctionsPresets(): Promise<FunctionsPresetsResponse> {
+    const base = this.requireFunctionsUrl();
+    return this.fetchJson<FunctionsPresetsResponse>(`${base}/v1/presets`);
+  }
+
+  /** Executes an SSRF-guarded HTTPS JSONPath query and obtains M-of-N Ed25519 attestations (`POST /v1/execute`). */
+  async executeFunction(params: FunctionExecuteParams): Promise<FunctionsExecuteResponse> {
+    const base = this.requireFunctionsUrl();
+    if (!params.json_path.trim()) {
+      throw new Error("executeFunction: json_path must be non-empty (use $ for root scalar)");
+    }
+    return this.fetchJson<FunctionsExecuteResponse>(
+      `${base}/v1/execute`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(params.request_id !== undefined ? { request_id: String(params.request_id) } : {}),
+          url: params.url,
+          json_path: params.json_path.trim(),
+          value_type: params.value_type,
+          ...(params.functions_realm ? { functions_realm: params.functions_realm } : {}),
+        }),
+      },
+      false
+    );
+  }
+
+  /** Verifies an off-chain Astro Functions attestation bundle (`POST /v1/verify`). */
+  async verifyFunctionAttestation(
+    payload: FunctionsExecuteResponse
+  ): Promise<FunctionsVerifyResponse> {
+    const base = this.requireFunctionsUrl();
+    return this.fetchJson<FunctionsVerifyResponse>(
+      `${base}/v1/verify`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      false
+    );
+  }
+
+  /** Queries `functions.ExportFunctionsJSON()` on Gno.land. */
+  async getFunctionsState(realmPath = this.config.functionsRealm): Promise<FunctionsRealmState> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: functionsRealm is required for getFunctionsState()");
+    }
+    const json = await this.qEval(realmPath, "ExportFunctionsJSON()");
+    return JSON.parse(json) as FunctionsRealmState;
+  }
+
+  /** Queries `functions.GetResultJSON(id)` on Gno.land. */
+  async getFunctionResult(
+    requestId: number | bigint,
+    realmPath = this.config.functionsRealm
+  ): Promise<FunctionRequestRecord | null> {
+    if (!realmPath) {
+      throw new Error("AstroOracleClient: functionsRealm is required for getFunctionResult()");
+    }
+    const idBig = toBigIntArg(requestId, "requestId");
+    const raw = await this.qEval(realmPath, `GetResultJSON(${idBig})`);
+    const parsed = JSON.parse(raw) as { found: boolean; request?: FunctionRequestRecord };
+    return parsed.found && parsed.request ? parsed.request : null;
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `functions.SendRequest` (4 args). */
+  buildFunctionSendMessage(params: FunctionSendMsgParams): AdenaMessage {
+    const pkgPath = params.functionsRealm ?? this.config.functionsRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: functionsRealm is not configured");
+    }
+    if (!params.jsonPath.trim()) {
+      throw new Error("buildFunctionSendMessage: jsonPath must be non-empty");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "SendRequest",
+      args: [params.url.trim(), params.jsonPath.trim(), params.valueType, params.memo ?? ""],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `functions.FulfillRequest` (4 args). */
+  buildFunctionFulfillMessage(params: FunctionFulfillMsgParams): AdenaMessage {
+    const pkgPath = params.functionsRealm ?? this.config.functionsRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: functionsRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "FulfillRequest",
       args: [
-        params.pubKeyHex,
-        params.moniker,
-        params.organization,
-        params.region,
-        params.contact,
-        params.infraSpec,
+        String(params.requestId),
+        String(params.httpStatus),
+        params.resultValue,
+        params.packedAttestations,
       ],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `functions.CancelExpiredRequest` (1 arg). */
+  buildFunctionCancelMessage(params: FunctionCancelMsgParams): AdenaMessage {
+    const pkgPath = params.functionsRealm ?? this.config.functionsRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: functionsRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "CancelExpiredRequest",
+      args: [String(params.requestId)],
     });
   }
 
@@ -1062,6 +1366,20 @@ export class AstroOracleClient {
       return this.config.porUrl;
     }
     throw new Error("AstroOracleClient: porUrl is required for Proof of Reserve API calls");
+  }
+
+  private requireVrfUrl(): string {
+    if (this.config.vrfUrl) {
+      return this.config.vrfUrl;
+    }
+    throw new Error("AstroOracleClient: vrfUrl is required for Astro VRF API calls");
+  }
+
+  private requireFunctionsUrl(): string {
+    if (this.config.functionsUrl) {
+      return this.config.functionsUrl;
+    }
+    throw new Error("AstroOracleClient: functionsUrl is required for Astro Functions API calls");
   }
 
   private async abciQuery(path: string, data: string): Promise<string> {
