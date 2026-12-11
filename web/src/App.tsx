@@ -144,7 +144,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
     boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
-    registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
+    registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
     vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
     functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
     aggregatorUrl: "/api/pull",
@@ -166,7 +166,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     vaultRealm: "gno.land/r/astrooracle/demo_vault",
     boltRealm: "gno.land/r/astrooracle/bolt_v2",
     porRealm: "gno.land/r/astrooracle/por",
-    registryRealm: "gno.land/r/astrooracle/registry",
+    registryRealm: "gno.land/r/astrooracle/registry_v2",
     vrfRealm: "gno.land/r/astrooracle/vrf",
     functionsRealm: "gno.land/r/astrooracle/functions",
     aggregatorUrl: "http://127.0.0.1:8080",
@@ -177,7 +177,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v7";
+const STORAGE_KEY = "astrooracle_network_overrides_v8";
 const THEME_STORAGE_KEY = "astrooracle_theme";
 const ONCHAIN_CACHE_KEY = "astrooracle_last_onchain_v1";
 
@@ -710,7 +710,7 @@ export function App() {
 
   const resolvedRegistryRealm =
     activeNetwork.registryRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2";
 
   const resolvedVrfRealm =
     activeNetwork.vrfRealm ||

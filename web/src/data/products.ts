@@ -412,7 +412,7 @@ oevAuction.ExecuteWithOEVBid(
     pillar: "verifiable-compute",
     pillarLabel: "Verifiable Data & RWA",
     status: "beta",
-    statusLabel: "BETA · API LIVE",
+    statusLabel: "BETA · LIVE ON ONYX",
     architectureTag: "Verifiable Quorum RNG",
     summary:
       "Generates unpredictable yet cryptographically verifiable random words using canonical M-of-N RFC 8032 Ed25519 quorum hashing bound to committed request height.",
@@ -492,7 +492,7 @@ func PerformUpkeep(cur realm, performData string) { /* execute swap */ }`,
     pillar: "verifiable-compute",
     pillarLabel: "Verifiable Data & RWA",
     status: "beta",
-    statusLabel: "BETA · API LIVE",
+    statusLabel: "BETA · LIVE ON ONYX",
     architectureTag: "HTTPS-to-Gno Attestation Bridge",
     summary:
       "Empowers Gno smart contracts to request allowlisted HTTPS JSON APIs and typed JSONPath extractions (STRING, UINT64, INT64, BOOL) attested by an M-of-N Ed25519 committee.",

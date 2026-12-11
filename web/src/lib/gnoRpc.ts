@@ -276,8 +276,8 @@ export async function fetchPoRState(net: NetworkConfig): Promise<PoRRealmState> 
 export async function fetchRegistryState(net: NetworkConfig): Promise<RegistryRealmState> {
   const realmPath =
     net.registryRealm ||
-    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/registry") ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/registry_v2") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2";
   const jsonStr = await qEvalString(net, realmPath, "ExportApplicationsJSON()");
   return JSON.parse(jsonStr) as RegistryRealmState;
 }

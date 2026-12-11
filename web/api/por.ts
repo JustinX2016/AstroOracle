@@ -85,7 +85,7 @@ function getPoRRealmPath(): string {
 function getRegistryRealmPath(): string {
   return (
     process.env.ASTRO_REGISTRY_REALM_PATH ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry"
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2"
   ).trim();
 }
 

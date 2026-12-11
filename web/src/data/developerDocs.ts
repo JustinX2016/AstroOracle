@@ -339,6 +339,36 @@ export const LIVE_CONTRACTS: LiveContractMeta[] = [
     gas: "7,484,909",
     txHash: "pF+dgr7PIWl6kuo3PlNSsgb6d/hEk+iBWF6yHq6OT4A=",
   },
+  {
+    name: "registry_v2 (3-of-5 -> 5-of-9 Expansion)",
+    role: { en: "Dual-Stage Validator Onboarding & Withdraw", vi: "Đăng ký Validator mở rộng 3-of-5 -> 5-of-9 & Rút đơn" },
+    kind: "realm",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
+    height: "1,780,210",
+    enabledHeight: "1,780,210",
+    gas: "20,295,885",
+    txHash: "wjHyKURPcFmtVmOMz8AnUXHL7hbonwPr90O7aMVEHQo=",
+  },
+  {
+    name: "vrf (Deterministic M-of-N Randomness)",
+    role: { en: "Request-Fulfill Ed25519 Verifiable RNG", vi: "Ngẫu nhiên Xác minh Ed25519 M-of-N" },
+    kind: "realm",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
+    height: "1,780,229",
+    enabledHeight: "1,780,229",
+    gas: "27,345,719",
+    txHash: "4H1A5TyXuf3NqoXM0EQDmUK8wAzn+PWY81TxZ9veU00=",
+  },
+  {
+    name: "functions (HTTPS JSON Attestations)",
+    role: { en: "SSRF-Guarded Typed Web2 JSON Bridge", vi: "Cầu nối HTTPS JSONPath Xác thực Kiểu Dữ liệu" },
+    kind: "realm",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
+    height: "1,780,239",
+    enabledHeight: "1,780,239",
+    gas: "30,302,460",
+    txHash: "37OI725Qhjd+SF/UvUGJP9Jo7ujBTGgKQU6e8n1UuNo=",
+  },
 ];
 
 export const ABI_ENTRIES: AbiEntry[] = [

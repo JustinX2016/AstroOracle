@@ -102,7 +102,7 @@ export function ConfigModal({ network, onSave, onReset, onClose }: ConfigModalPr
             className="input mono"
             value={form.registryRealm || ""}
             onChange={(e) => setForm({ ...form, registryRealm: e.target.value.trim() })}
-            placeholder="gno.land/r/.../astrooracle/registry"
+            placeholder="gno.land/r/.../astrooracle/registry_v2"
           />
         </div>
 

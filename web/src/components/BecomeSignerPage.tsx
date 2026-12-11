@@ -89,7 +89,7 @@ export function BecomeSignerPage({
 }: BecomeSignerPageProps) {
   const registryRealm =
     network.registryRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2";
   const isV2Registry = registryRealm.endsWith("/registry_v2");
 
   const [pubKeyHex, setPubKeyHex] = useState("");

@@ -222,11 +222,11 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
     id: "phase-j",
     phase: "Phase J",
     title: "Astro VRF, Astro Functions & Gno.land Mainnet",
-    quarter: "Beta Live · Mainnet Track",
+    quarter: "Onyx Live · Mainnet Track",
     status: "upcoming",
-    statusLabel: "BETA · API LIVE",
+    statusLabel: "LIVE ON ONYX · BETA",
     summary:
-      "r/astrooracle/vrf, r/astrooracle/functions, standalone /api/vrf and /api/functions endpoints, and interactive web playgrounds are live in Beta (Onyx realm deployment staged via deploy-phase-hj.ps1; Mainnet awaits external audit).",
+      "registry_v2 (#1,780,210), r/astrooracle/vrf (#1,780,229), r/astrooracle/functions (#1,780,239), standalone /api/vrf and /api/functions endpoints, and interactive web playgrounds are live on onyx-1; Mainnet launch awaits external audit.",
     deliverables: [
       "r/astrooracle/vrf + /api/vrf deterministic M-of-N Ed25519 randomness (BLS12-381 planned)",
       "r/astrooracle/functions + /api/functions SSRF-guarded HTTPS & typed JSONPath attestations",
