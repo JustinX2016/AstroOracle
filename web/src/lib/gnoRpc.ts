@@ -2,11 +2,13 @@ import type {
   BoltRealmState,
   ChainStatus,
   FeedHistoryResponse,
+  FunctionsRealmState,
   NetworkConfig,
   OnChainState,
   PoRRealmState,
   RegistryRealmState,
   VaultState,
+  VrfRealmState,
 } from "../types/oracle";
 
 function encodeBase64Utf8(str: string): string {
@@ -278,6 +280,24 @@ export async function fetchRegistryState(net: NetworkConfig): Promise<RegistryRe
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
   const jsonStr = await qEvalString(net, realmPath, "ExportApplicationsJSON()");
   return JSON.parse(jsonStr) as RegistryRealmState;
+}
+
+export async function fetchVrfState(net: NetworkConfig): Promise<VrfRealmState> {
+  const realmPath =
+    net.vrfRealm ||
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/vrf") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf";
+  const jsonStr = await qEvalString(net, realmPath, "ExportVRFJSON()");
+  return JSON.parse(jsonStr) as VrfRealmState;
+}
+
+export async function fetchFunctionsState(net: NetworkConfig): Promise<FunctionsRealmState> {
+  const realmPath =
+    net.functionsRealm ||
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/functions") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions";
+  const jsonStr = await qEvalString(net, realmPath, "ExportFunctionsJSON()");
+  return JSON.parse(jsonStr) as FunctionsRealmState;
 }
 
 export async function fetchAccountUgnotBalance(

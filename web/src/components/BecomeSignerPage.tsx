@@ -36,8 +36,10 @@ interface BecomeSignerPageProps {
     region: string;
     contact: string;
     infraSpec: string;
+    endpointUrl?: string;
   }) => Promise<void>;
   onReviewApplication: (pubKeyHex: string, status: "APPROVED" | "REJECTED", note: string) => Promise<void>;
+  onWithdrawApplication?: (pubKeyHex: string) => Promise<void>;
   onAddOracleSigner: (pubKeyHex: string, label: string) => Promise<void>;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
@@ -81,12 +83,14 @@ export function BecomeSignerPage({
   account,
   onApplyAsSigner,
   onReviewApplication,
+  onWithdrawApplication,
   onAddOracleSigner,
   onNotify,
 }: BecomeSignerPageProps) {
   const registryRealm =
     network.registryRealm ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
+  const isV2Registry = registryRealm.endsWith("/registry_v2");
 
   const [pubKeyHex, setPubKeyHex] = useState("");
   const [moniker, setMoniker] = useState("");
@@ -94,6 +98,7 @@ export function BecomeSignerPage({
   const [region, setRegion] = useState(REGIONS[0]);
   const [contact, setContact] = useState("");
   const [infraSpec, setInfraSpec] = useState("4 vCPU · 8 GB RAM · systemd + HSM Ed25519");
+  const [endpointUrl, setEndpointUrl] = useState("");
   const [kitTab, setKitTab] = useState<SetupKitTab>("docker");
   const [submitting, setSubmitting] = useState(false);
 
@@ -119,14 +124,24 @@ export function BecomeSignerPage({
     chainId: network.chainId,
     pkgPath: registryRealm,
     func: "ApplyAsSigner",
-    args: [
-      normalizedKey || "<64-hex-ed25519-pubkey>",
-      cleanMoniker,
-      organization.trim() || "Independent Validator",
-      region,
-      contact.trim() || "github.com/handle",
-      infraSpec.trim(),
-    ],
+    args: isV2Registry
+      ? [
+          normalizedKey || "<64-hex-ed25519-pubkey>",
+          cleanMoniker,
+          organization.trim() || "Independent Validator",
+          region,
+          contact.trim() || "github.com/handle",
+          infraSpec.trim(),
+          endpointUrl.trim(),
+        ]
+      : [
+          normalizedKey || "<64-hex-ed25519-pubkey>",
+          cleanMoniker,
+          organization.trim() || "Independent Validator",
+          region,
+          contact.trim() || "github.com/handle",
+          infraSpec.trim(),
+        ],
     gasWanted: "15000000",
     maxDeposit: "3000000ugnot",
   });
@@ -190,6 +205,7 @@ cd offchain/deploy && docker compose -f docker-compose.validator.yml up -d --bui
         region,
         contact: contact.trim() || "Unspecified",
         infraSpec: infraSpec.trim(),
+        endpointUrl: isV2Registry ? endpointUrl.trim() : undefined,
       });
     } finally {
       setSubmitting(false);
@@ -393,6 +409,36 @@ cd offchain/deploy && docker compose -f docker-compose.validator.yml up -d --bui
             />
           </div>
 
+          {isV2Registry ? (
+            <div className="field">
+              <label>Validator HTTPS Endpoint (optional)</label>
+              <input
+                className="input mono"
+                placeholder="https://validator.example.com"
+                value={endpointUrl}
+                onChange={(e) => setEndpointUrl(e.target.value)}
+              />
+            </div>
+          ) : (
+            <div
+              className="small muted"
+              style={{
+                padding: "8px 10px",
+                borderRadius: 8,
+                background: "rgba(34, 211, 238, 0.06)",
+                border: "1px solid rgba(34, 211, 238, 0.25)",
+                marginTop: 8,
+              }}
+            >
+              Active on-chain registry uses v1 <code className="mono">registry</code> (6-arg{" "}
+              <code className="mono">ApplyAsSigner</code>). Phase H{" "}
+              <code className="mono">registry_v2</code> (7-arg with{" "}
+              <code className="mono">endpointURL</code> +{" "}
+              <code className="mono">WithdrawApplication</code>) is staged in{" "}
+              <code className="mono">scripts/deploy-phase-hj.ps1</code>.
+            </div>
+          )}
+
           <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap", marginTop: 14 }}>
             <button
               type="submit"
@@ -501,94 +547,136 @@ cd offchain/deploy && docker compose -f docker-compose.validator.yml up -d --bui
           <div className="card-title">
             <ShieldCheck size={16} color="var(--brand-light)" />
             On-Chain Signer Applications Registry ({apps.length} recorded)
+            {isV2Registry && registryState?.target_stage && (
+              <span className="badge badge-info mono" style={{ marginLeft: 8 }}>
+                {registryState.target_stage}
+              </span>
+            )}
           </div>
           <span className="mono small muted">{truncateMiddle(registryRealm, 18, 12)}</span>
         </div>
 
         <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Moniker / Org</th>
-                <th>Ed25519 PubKey</th>
-                <th>Region</th>
-                <th>Applied</th>
-                <th>Status</th>
-                {isAdmin && <th style={{ textAlign: "right" }}>Admin Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {apps.length === 0 ? (
-                <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="muted" style={{ textAlign: "center", padding: 20 }}>
-                    No pending external applications submitted on-chain yet. Be the first node operator to apply above!
-                  </td>
-                </tr>
-              ) : (
-                apps.map((app) => (
-                  <tr key={app.id}>
-                    <td className="mono">#{app.id}</td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{app.moniker}</div>
-                      <div className="small muted">
-                        {app.organization} · {app.contact}
-                      </div>
-                    </td>
-                    <td className="mono small">{truncateMiddle(app.pub_key_hex, 12, 8)}</td>
-                    <td className="small">{app.region}</td>
-                    <td className="mono small muted">
-                      #{app.applied_height} ({formatAge(app.applied_time)})
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          app.status === "APPROVED"
-                            ? "badge-ok"
-                            : app.status === "REJECTED"
-                            ? "badge-err"
-                            : "badge-info"
-                        }`}
-                      >
-                        {app.status}
-                      </span>
-                    </td>
-                    {isAdmin && (
-                      <td style={{ textAlign: "right" }}>
-                        <div className="row-gap" style={{ justifyContent: "flex-end" }}>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              void onReviewApplication(app.pub_key_hex, "APPROVED", "Approved by Admin")
-                            }
-                          >
-                            <CheckCircle2 size={12} color="var(--emerald)" /> Approve
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => void onAddOracleSigner(app.pub_key_hex, app.moniker)}
-                          >
-                            Add to Oracle
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() =>
-                              void onReviewApplication(app.pub_key_hex, "REJECTED", "Needs SLA verification")
-                            }
-                          >
-                            <XCircle size={12} color="var(--rose)" />
-                          </button>
-                        </div>
-                      </td>
-                    )}
+          {(() => {
+            const showActionsCol =
+              isAdmin ||
+              (isV2Registry && Boolean(onWithdrawApplication) && Boolean(account?.address));
+            const emptyColSpan = 6 + (isV2Registry ? 1 : 0) + (showActionsCol ? 1 : 0);
+            return (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Moniker / Org</th>
+                    <th>Ed25519 PubKey</th>
+                    <th>Region</th>
+                    {isV2Registry && <th>Endpoint</th>}
+                    <th>Applied</th>
+                    <th>Status</th>
+                    {showActionsCol && <th style={{ textAlign: "right" }}>Actions</th>}
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {apps.length === 0 ? (
+                    <tr>
+                      <td colSpan={emptyColSpan} className="muted" style={{ textAlign: "center", padding: 20 }}>
+                        No pending external applications submitted on-chain yet. Be the first node operator to apply above!
+                      </td>
+                    </tr>
+                  ) : (
+                    apps.map((app) => {
+                      const canWithdraw =
+                        isV2Registry &&
+                        Boolean(onWithdrawApplication) &&
+                        app.status === "PENDING" &&
+                        Boolean(account?.address) &&
+                        account?.address === app.applicant;
+                      return (
+                        <tr key={app.id}>
+                          <td className="mono">#{app.id}</td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{app.moniker}</div>
+                            <div className="small muted">
+                              {app.organization} · {app.contact}
+                            </div>
+                          </td>
+                          <td className="mono small">{truncateMiddle(app.pub_key_hex, 12, 8)}</td>
+                          <td className="small">{app.region}</td>
+                          {isV2Registry && (
+                            <td className="mono small muted">
+                              {app.endpoint_url ? truncateMiddle(app.endpoint_url, 22, 10) : "push-only"}
+                            </td>
+                          )}
+                          <td className="mono small muted">
+                            #{app.applied_height} ({formatAge(app.applied_time)})
+                          </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                app.status === "APPROVED"
+                                  ? "badge-ok"
+                                  : app.status === "REJECTED"
+                                  ? "badge-err"
+                                  : app.status === "WITHDRAWN"
+                                  ? "badge-warn"
+                                  : "badge-info"
+                              }`}
+                            >
+                              {app.status}
+                            </span>
+                          </td>
+                          {showActionsCol && (
+                            <td style={{ textAlign: "right" }}>
+                              <div className="row-gap" style={{ justifyContent: "flex-end" }}>
+                                {canWithdraw && onWithdrawApplication && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={() => void onWithdrawApplication(app.pub_key_hex)}
+                                  >
+                                    Withdraw
+                                  </button>
+                                )}
+                                {isAdmin && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      onClick={() =>
+                                        void onReviewApplication(app.pub_key_hex, "APPROVED", "Approved by Admin")
+                                      }
+                                    >
+                                      <CheckCircle2 size={12} color="var(--emerald)" /> Approve
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      onClick={() => void onAddOracleSigner(app.pub_key_hex, app.moniker)}
+                                    >
+                                      Add to Oracle
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      onClick={() =>
+                                        void onReviewApplication(app.pub_key_hex, "REJECTED", "Needs SLA verification")
+                                      }
+                                    >
+                                      <XCircle size={12} color="var(--rose)" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -14,11 +14,15 @@ import {
 import {
   fetchBoltState,
   fetchChainStatus,
+  fetchFunctionsState,
   fetchOracleState,
   fetchPoRState,
   fetchRegistryState,
   fetchVaultState,
+  fetchVrfState,
 } from "./lib/gnoRpc";
+import { fetchFunctionsHealth } from "./lib/functionsApi";
+import { fetchVrfHealth } from "./lib/vrfApi";
 import { LOCALE_STORAGE_KEY, readInitialLocale, UI_COPY, type Locale } from "./lib/i18n";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { buildRouteUrl, parseRoute } from "./lib/routing";
@@ -37,6 +41,9 @@ const DeveloperGuide = lazyWithRetry(() =>
 );
 const FeedsDashboard = lazyWithRetry(() =>
   import("./components/FeedsDashboard").then((m) => ({ default: m.FeedsDashboard }))
+);
+const FunctionsView = lazyWithRetry(() =>
+  import("./components/FunctionsView").then((m) => ({ default: m.FunctionsView }))
 );
 const GovernancePanel = lazyWithRetry(() =>
   import("./components/GovernancePanel").then((m) => ({ default: m.GovernancePanel }))
@@ -62,6 +69,9 @@ const RoadmapPage = lazyWithRetry(() =>
 const SignersMonitor = lazyWithRetry(() =>
   import("./components/SignersMonitor").then((m) => ({ default: m.SignersMonitor }))
 );
+const VrfView = lazyWithRetry(() =>
+  import("./components/VrfView").then((m) => ({ default: m.VrfView }))
+);
 import type {
   ActiveTab,
   AdenaAccount,
@@ -70,6 +80,8 @@ import type {
   BoltHealth,
   BoltRealmState,
   ChainStatus,
+  FunctionsHealth,
+  FunctionsRealmState,
   NetworkConfig,
   NetworkPresetsFile,
   OnChainState,
@@ -80,16 +92,22 @@ import type {
   ToastMessage,
   ValidatorsReport,
   VaultState,
+  VrfHealth,
+  VrfRealmState,
 } from "./types/oracle";
 
 const ENV_AGG_URL = import.meta.env.VITE_AGGREGATOR_URL?.trim();
 const ENV_BOLT_URL = import.meta.env.VITE_BOLT_URL?.trim();
 const ENV_POR_URL = import.meta.env.VITE_POR_URL?.trim();
+const ENV_VRF_URL = import.meta.env.VITE_VRF_URL?.trim();
+const ENV_FUNCTIONS_URL = import.meta.env.VITE_FUNCTIONS_URL?.trim();
 const ENV_ORACLE_REALM = import.meta.env.VITE_ORACLE_REALM?.trim();
 const ENV_VAULT_REALM = import.meta.env.VITE_VAULT_REALM?.trim();
 const ENV_BOLT_REALM = import.meta.env.VITE_BOLT_REALM?.trim();
 const ENV_POR_REALM = import.meta.env.VITE_POR_REALM?.trim();
 const ENV_REGISTRY_REALM = import.meta.env.VITE_REGISTRY_REALM?.trim();
+const ENV_VRF_REALM = import.meta.env.VITE_VRF_REALM?.trim();
+const ENV_FUNCTIONS_REALM = import.meta.env.VITE_FUNCTIONS_REALM?.trim();
 
 function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
   return list.map((n) => {
@@ -101,9 +119,13 @@ function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
       boltRealm: ENV_BOLT_REALM || n.boltRealm,
       porRealm: ENV_POR_REALM || n.porRealm,
       registryRealm: ENV_REGISTRY_REALM || n.registryRealm,
+      vrfRealm: ENV_VRF_REALM || n.vrfRealm,
+      functionsRealm: ENV_FUNCTIONS_REALM || n.functionsRealm,
       aggregatorUrl: ENV_AGG_URL || n.aggregatorUrl,
       boltUrl: ENV_BOLT_URL || n.boltUrl,
       porUrl: ENV_POR_URL || n.porUrl,
+      vrfUrl: ENV_VRF_URL || n.vrfUrl,
+      functionsUrl: ENV_FUNCTIONS_URL || n.functionsUrl,
     };
   });
 }
@@ -123,9 +145,13 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
     registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
+    vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
+    functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
     aggregatorUrl: "/api/pull",
     boltUrl: "/api/bolt",
     porUrl: "/api/por",
+    vrfUrl: "/api/vrf",
+    functionsUrl: "/api/functions",
   },
   {
     id: "local",
@@ -141,9 +167,13 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     boltRealm: "gno.land/r/astrooracle/bolt_v2",
     porRealm: "gno.land/r/astrooracle/por",
     registryRealm: "gno.land/r/astrooracle/registry",
+    vrfRealm: "gno.land/r/astrooracle/vrf",
+    functionsRealm: "gno.land/r/astrooracle/functions",
     aggregatorUrl: "http://127.0.0.1:8080",
     boltUrl: "http://127.0.0.1:8090",
     porUrl: "/api/por",
+    vrfUrl: "/api/vrf",
+    functionsUrl: "/api/functions",
   },
 ]);
 
@@ -270,6 +300,10 @@ export function App() {
   const [porState, setPoRState] = useState<PoRRealmState | null>(null);
   const [porHealth, setPoRHealth] = useState<PoRHealth | null>(null);
   const [registryState, setRegistryState] = useState<RegistryRealmState | null>(null);
+  const [vrfState, setVrfState] = useState<VrfRealmState | null>(null);
+  const [vrfHealth, setVrfHealth] = useState<VrfHealth | null>(null);
+  const [functionsState, setFunctionsState] = useState<FunctionsRealmState | null>(null);
+  const [functionsHealth, setFunctionsHealth] = useState<FunctionsHealth | null>(null);
 
   const [aggHealth, setAggHealth] = useState<AggregatorHealth | null>(null);
   const [bundles, setBundles] = useState<AggregatorBundle[]>([]);
@@ -413,17 +447,37 @@ export function App() {
       if (offchainBusy) return;
       offchainInFlightRef.current = Date.now();
       try {
-        const [boltHealthRes, porHealthRes, healthRes, pricesRes, metricsRes, validatorsRes] =
-          await Promise.allSettled([
-            withDeadline(fetchBoltHealthSafe(activeNetwork.boltUrl), 8000, "Bolt health"),
-            withDeadline(fetchPoRHealthSafe(activeNetwork.porUrl), 8000, "PoR health"),
-            withDeadline(fetchAggregatorHealth(activeNetwork.aggregatorUrl), 8000, "Pull health"),
-            withDeadline(fetchAggregatorPrices(activeNetwork.aggregatorUrl), 8000, "Pull prices"),
-            withDeadline(fetchAggregatorMetrics(activeNetwork.aggregatorUrl), 8000, "Pull metrics"),
-            withDeadline(fetchAggregatorValidators(activeNetwork.aggregatorUrl), 8000, "Pull validators"),
-          ]);
+        const [
+          boltHealthRes,
+          porHealthRes,
+          healthRes,
+          pricesRes,
+          metricsRes,
+          validatorsRes,
+          vrfHealthRes,
+          functionsHealthRes,
+        ] = await Promise.allSettled([
+          withDeadline(fetchBoltHealthSafe(activeNetwork.boltUrl), 8000, "Bolt health"),
+          withDeadline(fetchPoRHealthSafe(activeNetwork.porUrl), 8000, "PoR health"),
+          withDeadline(fetchAggregatorHealth(activeNetwork.aggregatorUrl), 8000, "Pull health"),
+          withDeadline(fetchAggregatorPrices(activeNetwork.aggregatorUrl), 8000, "Pull prices"),
+          withDeadline(fetchAggregatorMetrics(activeNetwork.aggregatorUrl), 8000, "Pull metrics"),
+          withDeadline(fetchAggregatorValidators(activeNetwork.aggregatorUrl), 8000, "Pull validators"),
+          withDeadline(
+            fetchVrfHealth(activeNetwork.vrfUrl).catch(() => null),
+            8000,
+            "VRF health"
+          ),
+          withDeadline(
+            fetchFunctionsHealth(activeNetwork.functionsUrl).catch(() => null),
+            8000,
+            "Functions health"
+          ),
+        ]);
         setBoltHealth(boltHealthRes.status === "fulfilled" ? boltHealthRes.value : null);
         setPoRHealth(porHealthRes.status === "fulfilled" ? porHealthRes.value : null);
+        if (vrfHealthRes.status === "fulfilled") setVrfHealth(vrfHealthRes.value);
+        if (functionsHealthRes.status === "fulfilled") setFunctionsHealth(functionsHealthRes.value);
         if (healthRes.status === "fulfilled") setAggHealth(healthRes.value);
         // Keep the last good bundles on a transient failure instead of blanking market prices.
         if (pricesRes.status === "fulfilled") setBundles(pricesRes.value.feeds);
@@ -440,15 +494,25 @@ export function App() {
       onchainStartedAtRef.current = Date.now();
       setLoading(true);
       try {
-        const [statusRes, oracleRes, vaultRes, boltRes, porRes, registryRes] =
-          await Promise.allSettled([
-            withDeadline(fetchChainStatus(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Chain status"),
-            withDeadline(fetchOracleState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Oracle state"),
-            withDeadline(fetchVaultState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Vault state"),
-            withDeadline(fetchBoltState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Bolt state"),
-            withDeadline(fetchPoRState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "PoR state"),
-            withDeadline(fetchRegistryState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Registry state"),
-          ]);
+        const [
+          statusRes,
+          oracleRes,
+          vaultRes,
+          boltRes,
+          porRes,
+          registryRes,
+          vrfRes,
+          functionsRes,
+        ] = await Promise.allSettled([
+          withDeadline(fetchChainStatus(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Chain status"),
+          withDeadline(fetchOracleState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Oracle state"),
+          withDeadline(fetchVaultState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Vault state"),
+          withDeadline(fetchBoltState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Bolt state"),
+          withDeadline(fetchPoRState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "PoR state"),
+          withDeadline(fetchRegistryState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Registry state"),
+          withDeadline(fetchVrfState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "VRF state"),
+          withDeadline(fetchFunctionsState(activeNetwork), REFRESH_SOURCE_DEADLINE_MS, "Functions state"),
+        ]);
 
         if (statusRes.status === "fulfilled") {
           setChainStatus(statusRes.value);
@@ -471,6 +535,8 @@ export function App() {
         if (boltRes.status === "fulfilled") setBoltState(boltRes.value);
         if (porRes.status === "fulfilled") setPoRState(porRes.value);
         if (registryRes.status === "fulfilled") setRegistryState(registryRes.value);
+        if (vrfRes.status === "fulfilled") setVrfState(vrfRes.value);
+        if (functionsRes.status === "fulfilled") setFunctionsState(functionsRes.value);
       } finally {
         refreshInFlightRef.current = false;
         setLoading(false);
@@ -646,6 +712,14 @@ export function App() {
     activeNetwork.registryRealm ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
 
+  const resolvedVrfRealm =
+    activeNetwork.vrfRealm ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf";
+
+  const resolvedFunctionsRealm =
+    activeNetwork.functionsRealm ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions";
+
   const openProductDetail = (productId: string) => {
     navigate("product-detail", { productId });
   };
@@ -675,19 +749,104 @@ export function App() {
     region: string;
     contact: string;
     infraSpec: string;
+    endpointUrl?: string;
   }) => {
+    const args = resolvedRegistryRealm.endsWith("/registry_v2")
+      ? [
+          params.pubKeyHex,
+          params.moniker,
+          params.organization,
+          params.region,
+          params.contact,
+          params.infraSpec,
+          params.endpointUrl ?? "",
+        ]
+      : [
+          params.pubKeyHex,
+          params.moniker,
+          params.organization,
+          params.region,
+          params.contact,
+          params.infraSpec,
+        ];
     await handleCallRealm(
       resolvedRegistryRealm,
       "ApplyAsSigner",
-      [
-        params.pubKeyHex,
-        params.moniker,
-        params.organization,
-        params.region,
-        params.contact,
-        params.infraSpec,
-      ],
+      args,
       `Apply Signer ${params.moniker}`
+    );
+  };
+
+  const handleWithdrawApplication = async (pubKeyHex: string) => {
+    await handleCallRealm(
+      resolvedRegistryRealm,
+      "WithdrawApplication",
+      [pubKeyHex],
+      "Withdraw Signer Application"
+    );
+  };
+
+  const handleVrfRequest = async (seed: string, numWords: number, memo: string) => {
+    await handleCallRealm(
+      resolvedVrfRealm,
+      "RequestRandomWords",
+      [seed, String(numWords), memo],
+      `VRF Request (${numWords} words)`
+    );
+  };
+
+  const handleVrfFulfill = async (requestId: string | number, packedProofs: string) => {
+    await handleCallRealm(
+      resolvedVrfRealm,
+      "FulfillRandomWords",
+      [String(requestId), packedProofs],
+      `Fulfill VRF #${requestId}`
+    );
+  };
+
+  const handleVrfCancel = async (requestId: number) => {
+    await handleCallRealm(
+      resolvedVrfRealm,
+      "CancelExpiredRequest",
+      [String(requestId)],
+      `Cancel VRF #${requestId}`
+    );
+  };
+
+  const handleFuncSend = async (
+    url: string,
+    jsonPath: string,
+    valueType: "STRING" | "UINT64" | "INT64" | "BOOL",
+    memo: string
+  ) => {
+    await handleCallRealm(
+      resolvedFunctionsRealm,
+      "SendRequest",
+      [url, jsonPath, valueType, memo],
+      "Send Astro Function"
+    );
+  };
+
+  const handleFuncFulfill = async (
+    requestId: string | number,
+    httpStatus: number,
+    resultValue: string,
+    packedAttestations: string
+  ) => {
+    await handleCallRealm(
+      resolvedFunctionsRealm,
+      "FulfillRequest",
+      [String(requestId), String(httpStatus), resultValue, packedAttestations],
+      `Fulfill Function #${requestId}`
+    );
+  };
+
+  const handleFuncCancel = async (requestId: number) => {
+    await handleCallRealm(
+      resolvedFunctionsRealm,
+      "CancelExpiredRequest",
+      [String(requestId)],
+      `Cancel Function #${requestId}`
     );
   };
 
@@ -860,6 +1019,35 @@ export function App() {
                       />
                     )}
 
+                    {activeTab === "vrf" && (
+                      <VrfView
+                        network={activeNetwork}
+                        account={account}
+                        vrfHealth={vrfHealth}
+                        vrfState={vrfState}
+                        chainHeight={chainStatus?.latestBlockHeight}
+                        onRequestRandomWords={handleVrfRequest}
+                        onFulfillRandomWords={handleVrfFulfill}
+                        onCancelExpiredRequest={handleVrfCancel}
+                        onRefresh={() => void refreshAll()}
+                        onNotify={notify}
+                      />
+                    )}
+
+                    {activeTab === "functions" && (
+                      <FunctionsView
+                        network={activeNetwork}
+                        account={account}
+                        functionsHealth={functionsHealth}
+                        functionsState={functionsState}
+                        onSendRequest={handleFuncSend}
+                        onFulfillRequest={handleFuncFulfill}
+                        onCancelExpiredRequest={handleFuncCancel}
+                        onRefresh={() => void refreshAll()}
+                        onNotify={notify}
+                      />
+                    )}
+
                     {activeTab === "pull" && (
                       <PullVaultPlayground
                         network={activeNetwork}
@@ -890,6 +1078,7 @@ export function App() {
                         account={account}
                         onApplyAsSigner={handleApplyAsSigner}
                         onReviewApplication={handleReviewApplication}
+                        onWithdrawApplication={handleWithdrawApplication}
                         onAddOracleSigner={handleAddOracleSigner}
                         onNotify={notify}
                       />
