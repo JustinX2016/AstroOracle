@@ -3,8 +3,8 @@
 param(
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "AstroOracle"),
     [string]$ChainId = "onyx-1",
-    [string]$OracleRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
-    [string]$BoltRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+    [string]$OracleRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+    [string]$BoltRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     [switch]$Force
 )
 

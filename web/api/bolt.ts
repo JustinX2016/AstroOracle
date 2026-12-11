@@ -135,7 +135,7 @@ async function lookupBoltTickAfter(
 function getBoltRealmPath(): string {
   return (
     process.env.ASTRO_BOLT_REALM_PATH ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt"
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2"
   ).trim();
 }
 

@@ -39,12 +39,10 @@ interface BoltStreamsViewProps {
     side: "LONG" | "SHORT";
     sizeUSD: string;
     leverageBps: string;
-    refPrice: string;
-    maxSlippageBps: string;
+    acceptablePrice: string;
   }) => Promise<void>;
   onSettleOrder: (params: {
     orderID: string;
-    streamSeq: string;
     packedObservations: string;
   }) => Promise<void>;
   onCancelOrder: (orderID: string) => Promise<void>;
@@ -52,6 +50,17 @@ interface BoltStreamsViewProps {
 }
 
 const DEFAULT_FEEDS = ["BTC/USD", "ETH/USD", "GNOT/USD", "ATOM/USD", "USDC/USD"];
+
+function parseUsdToScaledBigInt(raw: string): bigint | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+  const m = clean.match(/^(\d+)(?:\.(\d+))?$/);
+  if (!m) return null;
+  const intPart = BigInt(m[1]);
+  const fracPart = BigInt((m[2] ?? "").padEnd(8, "0").slice(0, 8));
+  const scaled = intPart * 100_000_000n + fracPart;
+  return scaled > 0n ? scaled : null;
+}
 
 function isExternalBoltBase(boltBase: string): boolean {
   return /^https?:\/\//i.test(boltBase);
@@ -87,7 +96,7 @@ export function BoltStreamsView({
   const boltBase = (network.boltUrl || "/api/bolt").replace(/\/+$/, "");
   const boltRealm =
     network.boltRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
 
   const [transportMode, setTransportMode] = useState<"sse" | "ws">(() =>
     isExternalBoltBase(boltBase) ? "ws" : "sse"
@@ -108,20 +117,21 @@ export function BoltStreamsView({
   const [flashByFeed, setFlashByFeed] = useState<Record<string, "up" | "down">>({});
   const [tickEventsCount, setTickEventsCount] = useState<number>(0);
 
-  // Phase 1: CommitPerpOrder state
+  // Phase 1: CommitOrder (bolt_v2) state
   const [selectedFeed, setSelectedFeed] = useState<string>("BTC/USD");
   const [side, setSide] = useState<"LONG" | "SHORT">("LONG");
   const [sizeUsdDollars, setSizeUsdDollars] = useState<string>("1000");
   const [leverageBps, setLeverageBps] = useState<number>(100000); // 10x
   const [maxSlippageBps, setMaxSlippageBps] = useState<string>("150");
-  const [customRefPrice, setCustomRefPrice] = useState<string>("");
+  const [customAcceptablePrice, setCustomAcceptablePrice] = useState<string>("");
   const [committing, setCommitting] = useState<boolean>(false);
 
-  // Phase 2: SettlePerpOrderWithBolt state
+  // Phase 2: SettleOrder (bolt_v2) state
   const [manualOrderId, setManualOrderId] = useState<string>("");
   const [settling, setSettling] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
   const [refreshingTick, setRefreshingTick] = useState<boolean>(false);
+  const [nowSec, setNowSec] = useState<number>(() => Math.floor(Date.now() / 1000));
 
   const prevPriceRef = useRef<Record<string, number>>({});
 
@@ -286,55 +296,89 @@ export function BoltStreamsView({
   }, [ticksByFeed]);
 
   const activeTick = ticksByFeed[selectedFeed] ?? null;
-  const sizeUsdScaled = Math.max(0, Math.round((Number(sizeUsdDollars) || 0) * 1e8));
-  const resolvedRefPrice = useMemo(() => {
-    if (customRefPrice.trim()) {
-      const parsed = Number(customRefPrice);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        return Math.round(parsed * 1e8);
-      }
+  const sizeUsdScaled = useMemo(() => {
+    const parsed = parseUsdToScaledBigInt(sizeUsdDollars);
+    return parsed ? Number(parsed) : 0;
+  }, [sizeUsdDollars]);
+
+  const acceptablePriceScaled = useMemo(() => {
+    if (customAcceptablePrice.trim()) {
+      return parseUsdToScaledBigInt(customAcceptablePrice) ?? 0n;
     }
-    return activeTick?.mark_price ?? 0;
-  }, [customRefPrice, activeTick]);
+    if (!activeTick || activeTick.mark_price <= 0) {
+      return 0n;
+    }
+    const mark = BigInt(Math.round(activeTick.mark_price));
+    const slip = BigInt(Math.min(5000, Math.max(0, Math.round(Number(maxSlippageBps) || 0))));
+    if (side === "LONG") {
+      return (mark * (10000n + slip) + 9999n) / 10000n;
+    }
+    const floor = (mark * (10000n - slip)) / 10000n;
+    return floor > 1n ? floor : 1n;
+  }, [customAcceptablePrice, activeTick, maxSlippageBps, side]);
 
   const pendingOrders = useMemo(() => {
+    if (Array.isArray(boltState?.active_orders)) {
+      return boltState.active_orders;
+    }
     return (boltState?.orders ?? []).filter((o) => o.status === "COMMITTED");
   }, [boltState]);
 
+  const allOrders = useMemo(() => {
+    if (boltState?.orders && boltState.orders.length > 0) {
+      return boltState.orders;
+    }
+    return [...pendingOrders, ...(boltState?.recent_orders ?? [])];
+  }, [boltState, pendingOrders]);
+
   const selectedSettleOrder: BoltOrder | null = useMemo(() => {
-    const orders = boltState?.orders ?? [];
     if (manualOrderId.trim()) {
-      const match = orders.find((o) => String(o.order_id) === manualOrderId.trim());
+      const match = allOrders.find((o) => String(o.order_id) === manualOrderId.trim());
       if (match) return match;
     }
     return pendingOrders[0] ?? null;
-  }, [boltState, manualOrderId, pendingOrders]);
+  }, [allOrders, manualOrderId, pendingOrders]);
+
+  useEffect(() => {
+    if (!selectedSettleOrder) return;
+    setNowSec(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => {
+      setNowSec(Math.floor(Date.now() / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [selectedSettleOrder]);
 
   const settleFeedId = selectedSettleOrder?.feed_id || selectedFeed;
   const settleTick = ticksByFeed[settleFeedId] ?? activeTick;
 
   const currentBlock = chainStatus?.latestBlockHeight ?? 0;
   const minDelayBlocks = boltState?.min_delay_blocks ?? 1;
+  const settleWindowSec = boltState?.max_settle_window_sec ?? 180;
   const blockCausalityOk = selectedSettleOrder
     ? currentBlock === 0 || currentBlock >= selectedSettleOrder.commit_height + minDelayBlocks
     : false;
   const timeCausalityOk =
     selectedSettleOrder && settleTick
-      ? settleTick.timestamp >= selectedSettleOrder.commit_time
+      ? settleTick.timestamp > selectedSettleOrder.commit_time
       : false;
+  const cancelLockRemainingSec = selectedSettleOrder
+    ? Math.max(0, selectedSettleOrder.commit_time + settleWindowSec + 1 - nowSec)
+    : 0;
+
+  const acceptablePriceStr =
+    acceptablePriceScaled > 0n ? acceptablePriceScaled.toString() : "1";
 
   const commitCliCmd = buildGnokeyCallCommand({
     remote: network.rpcUrl,
     chainId: network.chainId,
     pkgPath: boltRealm,
-    func: "CommitPerpOrder",
+    func: "CommitOrder",
     args: [
       selectedFeed,
       side,
       String(sizeUsdScaled),
       String(leverageBps),
-      String(resolvedRefPrice || 1),
-      maxSlippageBps || "150",
+      acceptablePriceStr,
     ],
     gasWanted: "10000000",
     maxDeposit: "2000000ugnot",
@@ -348,10 +392,9 @@ export function BoltStreamsView({
     remote: network.rpcUrl,
     chainId: network.chainId,
     pkgPath: boltRealm,
-    func: "SettlePerpOrderWithBolt",
+    func: "SettleOrder",
     args: [
       settleOrderIdStr,
-      String(settleTick?.stream_seq ?? 1),
       settleTick?.packed_observations ?? "<bolt-packed-observations>",
     ],
     gasWanted: "60000000",
@@ -368,19 +411,33 @@ export function BoltStreamsView({
   const handleFreshTickFetch = async () => {
     setRefreshingTick(true);
     try {
-      const resp = await fetch(
-        `${boltBase}/v1/ticks/${encodeURIComponent(settleFeedId)}?fresh=1`
-      );
-      if (!resp.ok) {
+      const fetchJsonTick = async (url: string): Promise<BoltTickFrame | null> => {
+        const resp = await fetch(url);
+        if (!resp.ok) return null;
+        return (await resp.json()) as BoltTickFrame;
+      };
+
+      const suffix = selectedSettleOrder
+        ? `/v1/ticks/at?feed=${encodeURIComponent(settleFeedId)}&after_ts=${selectedSettleOrder.commit_time}`
+        : `/v1/ticks/${encodeURIComponent(settleFeedId)}?fresh=1`;
+
+      let tick = await fetchJsonTick(`${boltBase}${suffix}`);
+      if (boltBase !== "/api/bolt" && (!tick || tick.signer_count < 3)) {
+        const fallbackTick = await fetchJsonTick(`/api/bolt${suffix}`);
+        if (fallbackTick && (!tick || fallbackTick.signer_count >= tick.signer_count)) {
+          tick = fallbackTick;
+        }
+      }
+
+      if (!tick) {
         onNotify("error", `Failed to fetch fresh ${settleFeedId} tick`);
         return;
       }
-      const tick = (await resp.json()) as BoltTickFrame;
       applyIncomingTick(tick);
       onNotify(
         "success",
         `Fresh ${tick.feed_id} Tick Ready`,
-        `Mark $${formatFixed(tick.mark_price, 8)} · Seq ${tick.stream_seq}`
+        `Mark $${formatFixed(tick.mark_price, 8)} · ${tick.signer_count}/${tick.threshold} sigs`
       );
     } finally {
       setRefreshingTick(false);
@@ -388,7 +445,7 @@ export function BoltStreamsView({
   };
 
   const submitCommit = async () => {
-    if (!sizeUsdScaled || !resolvedRefPrice) {
+    if (!sizeUsdScaled || acceptablePriceScaled <= 0n) {
       onNotify("error", "Invalid Commit Parameters", "Wait for live Bolt mark tick or enter size.");
       return;
     }
@@ -399,8 +456,7 @@ export function BoltStreamsView({
         side,
         sizeUSD: String(sizeUsdScaled),
         leverageBps: String(leverageBps),
-        refPrice: String(resolvedRefPrice),
-        maxSlippageBps: maxSlippageBps || "150",
+        acceptablePrice: acceptablePriceScaled.toString(),
       });
     } finally {
       setCommitting(false);
@@ -409,14 +465,21 @@ export function BoltStreamsView({
 
   const submitSettle = async () => {
     if (!settleTick?.packed_observations) {
-      onNotify("error", "No Signed Bolt Tick", "Click Fetch Fresh Tick before settling.");
+      onNotify("error", "No Signed Bolt Tick", "Click Fresh Tick before settling.");
+      return;
+    }
+    if (settleTick.signer_count < 3) {
+      onNotify(
+        "error",
+        "Quorum Incomplete for SettleOrder",
+        "Local stream tick only carries 1 signature. Click Fresh Tick to pull a 3-signer quorum bundle from /api/bolt."
+      );
       return;
     }
     setSettling(true);
     try {
       await onSettleOrder({
         orderID: settleOrderIdStr,
-        streamSeq: String(settleTick.stream_seq),
         packedObservations: settleTick.packed_observations,
       });
     } finally {
@@ -433,23 +496,28 @@ export function BoltStreamsView({
     }
   };
 
-  const sdkSnippet = `import { AstroOracleClient, buildBoltCommitMessage, buildBoltSettleMessage } from "@astrooracle/sdk";
+  const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
 
 const astro = AstroOracleClient.forOnyx();
 // 1) Subscribe to live signed Bolt ticks (SSE on Vercel or Go RFC 6455 WS)
 const stop = astro.subscribeBoltStream("BTC/USD", async (tick) => {
-  console.log(\`[Bolt #\${tick.stream_seq}] Mark $\${(tick.mark_price / 1e8).toFixed(2)}\`);
+  console.log(\`[Bolt] Mark $\${(tick.mark_price / 1e8).toFixed(2)}\`);
 });
 
-// 2) Phase 1 CommitPerpOrder -> Phase 2 SettlePerpOrderWithBolt on Onyx
-const commitMsg = buildBoltCommitMessage({
+// 2) Phase 1 CommitOrder -> Phase 2 SettleOrder on Onyx (bolt_v2)
+const commitMsg = astro.buildBoltV2CommitMessage({
   caller: traderAddress,
   feedID: "BTC/USD",
   side: "LONG",
-  sizeUSD: 1000_00000000,   // $1,000 scaled 1e8
-  leverageBps: 100000,      // 10.00x
-  refPrice: tick.mark_price,
-  maxSlippageBps: 150,      // 1.50%
+  sizeUSD: 1000_00000000,         // $1,000 scaled 1e8
+  leverageBps: 100000,            // 10.00x
+  acceptablePrice: maxFillPrice,  // LONG <= limit, SHORT >= limit
+});
+const causalTick = await astro.fetchBoltTickAfter("BTC/USD", commitTime);
+const settleMsg = astro.buildBoltV2SettleMessage({
+  caller: traderAddress,
+  orderID,
+  packedObservations: causalTick.packed_observations,
 });`;
 
   const latestLatency = activeTick?.fetch_latency_ms ?? null;
@@ -539,7 +607,9 @@ const commitMsg = buildBoltCommitMessage({
           </div>
           <div className="bolt-stat-chip mono">
             <span>
-              Orders: {boltState?.settled_count ?? 1}/{boltState?.total_orders ?? 1} Settled
+              Orders: {boltState?.settled_count ?? 0}/{boltState?.total_orders ?? 0} Settled &middot;{" "}
+              {boltState?.active_count ?? 0} Active
+              {(boltState?.cancelled_count ?? 0) > 0 ? ` · ${boltState?.cancelled_count} Cancelled` : ""}
             </span>
           </div>
         </div>
@@ -615,14 +685,15 @@ const commitMsg = buildBoltCommitMessage({
           <div className="card-header">
             <div className="card-title">
               <Zap size={16} color="var(--brand-light)" />
-              Phase 1 · CommitPerpOrder (Block N)
+              Phase 1 &middot; CommitOrder (Block N)
             </div>
             <span className="badge badge-info">Front-Run Shield</span>
           </div>
 
           <p className="muted small" style={{ marginTop: 0, marginBottom: 14 }}>
-            Trader locks direction, USD size, leverage, and reference tick before price reveal. Enforces
-            at least {minDelayBlocks} block(s) before reveal settlement.
+            Trader locks direction, USD size, leverage, and directional limit price (favorable fills always
+            pass in <span className="mono">bolt_v2</span>). Enforces at least {minDelayBlocks} block(s) before
+            reveal settlement.
           </p>
 
           <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
@@ -705,16 +776,22 @@ const commitMsg = buildBoltCommitMessage({
 
           <div className="field" style={{ marginBottom: 14 }}>
             <label>
-              Reference Price (USD · Leave blank to auto-bind live mark{" "}
-              {activeTick ? `$${formatFixed(activeTick.mark_price, 8)}` : "..."})
+              {side === "LONG"
+                ? "Max Acceptable Fill Price (LONG: fill ≤ limit)"
+                : "Min Acceptable Fill Price (SHORT: fill ≥ limit)"}
+              {acceptablePriceScaled > 0n
+                ? ` · Auto $${formatFixed(Number(acceptablePriceScaled), 8)}`
+                : " · Waiting tick..."}
             </label>
             <input
               className="input mono"
               placeholder={
-                activeTick ? `${(activeTick.mark_price / 1e8).toFixed(4)} (auto)` : "46918.20"
+                acceptablePriceScaled > 0n
+                  ? `${formatFixed(Number(acceptablePriceScaled), 8)} (auto @ ${maxSlippageBps || "150"} bps)`
+                  : "46918.20"
               }
-              value={customRefPrice}
-              onChange={(e) => setCustomRefPrice(e.target.value)}
+              value={customAcceptablePrice}
+              onChange={(e) => setCustomAcceptablePrice(e.target.value)}
             />
           </div>
 
@@ -722,17 +799,17 @@ const commitMsg = buildBoltCommitMessage({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={committing || !resolvedRefPrice}
+              disabled={committing || !sizeUsdScaled || acceptablePriceScaled <= 0n}
               onClick={() => void submitCommit()}
             >
               <Zap size={14} />
-              {committing ? "Broadcasting Commit..." : "1. Commit Perp Order via Adena"}
+              {committing ? "Broadcasting Commit..." : "1. Commit Order via Adena"}
             </button>
 
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => void handleCopy("CommitPerpOrder CLI", commitCliCmd)}
+              onClick={() => void handleCopy("CommitOrder CLI", commitCliCmd)}
             >
               <Copy size={13} /> Copy gnokey Commit
             </button>
@@ -744,7 +821,7 @@ const commitMsg = buildBoltCommitMessage({
           <div className="card-header">
             <div className="card-title">
               <CheckCircle2 size={16} color="var(--emerald)" />
-              Phase 2 · SettlePerpOrderWithBolt (Block &ge; N+1)
+              Phase 2 &middot; SettleOrder (Block &ge; N+1)
             </div>
             <button
               type="button"
@@ -758,8 +835,9 @@ const commitMsg = buildBoltCommitMessage({
           </div>
 
           <p className="muted small" style={{ marginTop: 0, marginBottom: 14 }}>
-            Verifies causal M-of-N Bolt stream tick (<span className="mono">tick.timestamp &ge; commit_time</span>)
-            inside <span className="mono">oracle.UpdatePricePacked</span> and settles fill &amp; notional base atomically.
+            Verifies strict causal M-of-N tick (<span className="mono">tick.ts &gt; commit_time</span>)
+            via concurrent-safe <span className="mono">oracle_v2.VerifyAndUpdateIfNewer</span> and reclaims
+            active order storage on settle.
           </p>
 
           <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
@@ -788,11 +866,15 @@ const commitMsg = buildBoltCommitMessage({
             </div>
 
             <div className="field">
-              <label>Live Stream Seq ({settleFeedId})</label>
+              <label>Tick Timestamp (vs commit)</label>
               <input
                 className="input mono"
                 readOnly
-                value={settleTick ? String(settleTick.stream_seq) : "Waiting stream..."}
+                value={
+                  settleTick
+                    ? `${settleTick.timestamp} (${settleTick.signer_count}/${settleTick.threshold} sigs)`
+                    : "Waiting stream..."
+                }
               />
             </div>
           </div>
@@ -811,7 +893,7 @@ const commitMsg = buildBoltCommitMessage({
               )}
             </div>
             <div className="bolt-causality-row">
-              <span className="muted small">Tick Causality (tick.ts &ge; commit_time)</span>
+              <span className="muted small">Tick Causality (tick.ts &gt; commit_time)</span>
               {selectedSettleOrder && settleTick ? (
                 <span className={`badge ${timeCausalityOk ? "badge-ok" : "badge-warn"}`}>
                   {timeCausalityOk
@@ -848,11 +930,14 @@ const commitMsg = buildBoltCommitMessage({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={cancelling}
+                  disabled={cancelling || cancelLockRemainingSec > 0}
                   onClick={() => void submitCancel(selectedSettleOrder.order_id)}
-                  title="Cancel if settle window (180s) elapsed"
+                  title="bolt_v2 locks cancellation for everyone (including the trader) until the settlement window expires to eliminate free-option / last-look cancels"
                 >
-                  <XCircle size={13} /> Cancel
+                  <XCircle size={13} />{" "}
+                  {cancelLockRemainingSec > 0
+                    ? `Locked (${cancelLockRemainingSec}s)`
+                    : "Cancel Expired"}
                 </button>
               )}
             </div>
@@ -860,7 +945,7 @@ const commitMsg = buildBoltCommitMessage({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => void handleCopy("SettlePerpOrderWithBolt CLI", settleCliCmd)}
+              onClick={() => void handleCopy("SettleOrder CLI", settleCliCmd)}
             >
               <Copy size={13} /> Copy gnokey Settle
             </button>
@@ -868,16 +953,16 @@ const commitMsg = buildBoltCommitMessage({
         </div>
       </div>
 
-      {/* Live On-Chain Onyx Bolt Orders Table */}
+      {/* Live On-Chain Onyx Bolt v2 Orders Table */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
             <Activity size={16} color="var(--brand-light)" />
-            Live Onyx Bolt Settlement Ledger ({boltState?.orders?.length ?? 0} recorded)
+            Live Onyx Bolt v2 Settlement Ledger ({allOrders.length} shown &middot;{" "}
+            {boltState?.active_count ?? pendingOrders.length} active / 32 recent ring)
           </div>
           <span className="mono small muted">
-            Window: {boltState?.max_settle_window_sec ?? 180}s · Min Delay:{" "}
-            {boltState?.min_delay_blocks ?? 1} block
+            Window: {settleWindowSec}s &middot; Min Delay: {minDelayBlocks} block
           </span>
         </div>
 
@@ -889,71 +974,82 @@ const commitMsg = buildBoltCommitMessage({
                 <th>Feed</th>
                 <th>Side</th>
                 <th>Size / Lev</th>
-                <th>Ref Price</th>
+                <th>Limit Price</th>
                 <th>Fill Price</th>
                 <th>Notional Base</th>
                 <th>Commit &rarr; Fill</th>
-                <th>Seq</th>
+                <th>Fill Delay</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {(boltState?.orders ?? []).length === 0 ? (
+              {allOrders.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="muted" style={{ textAlign: "center", padding: 20 }}>
-                    No Bolt perp orders returned yet from <span className="mono">{boltRealm}</span>.
+                    No Bolt v2 orders recorded yet from <span className="mono">{boltRealm}</span>.
                   </td>
                 </tr>
               ) : (
-                (boltState?.orders ?? []).map((o) => (
-                  <tr key={o.order_id}>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      #{o.order_id}
-                    </td>
-                    <td>
-                      <span className="row-gap" style={{ gap: 7 }}>
-                        <TokenAvatar feedId={o.feed_id} size="sm" />
-                        <span style={{ fontWeight: 600 }}>{o.feed_id}</span>
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          o.side === "LONG" ? "badge-ok" : "badge-err"
-                        }`}
-                      >
-                        {o.side}
-                      </span>
-                    </td>
-                    <td className="mono">
-                      ${formatFixed(o.size_usd, 8)} · {(o.leverage_bps / 10000).toFixed(0)}x
-                    </td>
-                    <td className="mono">${formatFixed(o.ref_price, 8)}</td>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      {o.fill_price > 0 ? `$${formatFixed(o.fill_price, 8)}` : "—"}
-                    </td>
-                    <td className="mono">
-                      {o.notional_base > 0 ? `${formatFixed(o.notional_base, 8)}` : "—"}
-                    </td>
-                    <td className="mono small">
-                      #{o.commit_height} &rarr; {o.fill_height > 0 ? `#${o.fill_height}` : "pending"}
-                    </td>
-                    <td className="mono small">{o.stream_seq > 0 ? o.stream_seq : "—"}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          o.status === "SETTLED"
-                            ? "badge-ok"
-                            : o.status === "COMMITTED"
-                            ? "badge-info"
-                            : "badge-warn"
-                        }`}
-                      >
-                        {o.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                allOrders.map((o) => {
+                  const limitRaw = o.acceptable_price ?? o.ref_price ?? 0;
+                  return (
+                    <tr key={o.order_id}>
+                      <td className="mono" style={{ fontWeight: 600 }}>
+                        #{o.order_id}
+                      </td>
+                      <td>
+                        <span className="row-gap" style={{ gap: 7 }}>
+                          <TokenAvatar feedId={o.feed_id} size="sm" />
+                          <span style={{ fontWeight: 600 }}>{o.feed_id}</span>
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            o.side === "LONG" ? "badge-ok" : "badge-err"
+                          }`}
+                        >
+                          {o.side}
+                        </span>
+                      </td>
+                      <td className="mono">
+                        ${formatFixed(o.size_usd, 8)} · {(o.leverage_bps / 10000).toFixed(0)}x
+                      </td>
+                      <td className="mono">
+                        {limitRaw > 0
+                          ? `${o.side === "LONG" ? "≤" : "≥"} $${formatFixed(limitRaw, 8)}`
+                          : "—"}
+                      </td>
+                      <td className="mono" style={{ fontWeight: 600 }}>
+                        {o.fill_price > 0 ? `$${formatFixed(o.fill_price, 8)}` : "—"}
+                      </td>
+                      <td className="mono">
+                        {o.notional_base > 0 ? `${formatFixed(o.notional_base, 8)}` : "—"}
+                      </td>
+                      <td className="mono small">
+                        #{o.commit_height} &rarr; {o.fill_height > 0 ? `#${o.fill_height}` : "pending"}
+                      </td>
+                      <td className="mono small">
+                        {o.fill_timestamp > 0
+                          ? `+${Math.max(0, o.fill_timestamp - o.commit_time)}s`
+                          : "—"}
+                      </td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            o.status === "SETTLED"
+                              ? "badge-ok"
+                              : o.status === "COMMITTED"
+                              ? "badge-info"
+                              : "badge-warn"
+                          }`}
+                        >
+                          {o.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

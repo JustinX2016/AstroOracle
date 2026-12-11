@@ -14,16 +14,16 @@ type CodeTab = "gnolang" | "sdk" | "deploy" | "push";
 
 const LIVE_CONTRACTS = [
   {
-    name: "oracle (Core Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
-    height: "1,687,290",
-    gas: "33,553,690",
+    name: "oracle_v2 (Core Realm)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+    height: "1,772,678",
+    gas: "47,981,877",
   },
   {
-    name: "bolt (Astro Bolt Perp Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
-    height: "1,703,492",
-    gas: "15,252,495",
+    name: "bolt_v2 (Astro Bolt Perp Realm)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
+    height: "1,772,690",
+    gas: "17,561,314",
   },
   {
     name: "por (Proof of Reserve Realm)",

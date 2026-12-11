@@ -39,6 +39,9 @@ export interface OnChainFeed {
   decimals: number;
   heartbeat_sec: number;
   max_deviation_bps: number;
+  max_deviation_ceiling_bps?: number;
+  deviation_step_bps_per_hour?: number;
+  effective_max_deviation_bps?: number;
   max_publish_age_sec: number;
   max_future_skew_sec: number;
   max_spread_sec: number;
@@ -189,8 +192,9 @@ export interface BoltOrder {
   side: "LONG" | "SHORT";
   size_usd: number;
   leverage_bps: number;
-  ref_price: number;
-  max_slippage_bps: number;
+  acceptable_price?: number;
+  ref_price?: number;
+  max_slippage_bps?: number;
   commit_height: number;
   commit_time: number;
   status: "COMMITTED" | "SETTLED" | "CANCELLED";
@@ -198,7 +202,7 @@ export interface BoltOrder {
   notional_base: number;
   fill_timestamp: number;
   fill_height: number;
-  stream_seq: number;
+  stream_seq?: number;
 }
 
 export interface BoltRealmState {
@@ -206,7 +210,11 @@ export interface BoltRealmState {
   max_settle_window_sec: number;
   max_tick_age_sec: number;
   total_orders: number;
+  active_count?: number;
   settled_count: number;
+  cancelled_count?: number;
+  active_orders?: BoltOrder[];
+  recent_orders?: BoltOrder[];
   orders: BoltOrder[];
 }
 

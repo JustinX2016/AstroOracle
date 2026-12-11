@@ -66,7 +66,7 @@ export function ProductDetailView({
     vaultRealm: network.vaultRealm,
     boltRealm:
       network.boltRealm ||
-      "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+      "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     porRealm:
       network.porRealm ||
       "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",

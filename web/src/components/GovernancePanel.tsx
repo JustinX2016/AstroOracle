@@ -36,6 +36,8 @@ export function GovernancePanel({
   const [decimals, setDecimals] = useState("8");
   const [heartbeat, setHeartbeat] = useState("300");
   const [maxDev, setMaxDev] = useState("1000");
+  const [maxDevCeiling, setMaxDevCeiling] = useState("3000");
+  const [devStepPerHr, setDevStepPerHr] = useState("300");
   const [maxAge, setMaxAge] = useState("60");
   const [maxSkew, setMaxSkew] = useState("15");
   const [maxSpread, setMaxSpread] = useState("30");
@@ -43,6 +45,8 @@ export function GovernancePanel({
 
   const [newAdmin, setNewAdmin] = useState("");
   const [newGuardian, setNewGuardian] = useState("");
+  const [forceSyncPacked, setForceSyncPacked] = useState("");
+  const [fetchingForceSync, setFetchingForceSync] = useState(false);
   const [relayerUgnot, setRelayerUgnot] = useState<bigint | null>(null);
 
   useEffect(() => {
@@ -103,31 +107,97 @@ export function GovernancePanel({
   const applyPreset = (id: string) => {
     setNewFeedId(id);
     setDecimals("8");
-    setHeartbeat(id === "USDC/USD" ? "600" : "300");
-    setMaxDev(id === "USDC/USD" ? "200" : "1000");
+    setHeartbeat("300");
+    setMaxDev("1000");
+    setMaxDevCeiling(id === "USDC/USD" ? "2500" : "3000");
+    setDevStepPerHr(id === "USDC/USD" ? "200" : "300");
     setMaxAge("60");
     setMaxSkew("15");
     setMaxSpread("30");
     setHistoryCap("32");
   };
 
-  const feedArgs = [newFeedId, decimals, heartbeat, maxDev, maxAge, maxSkew, maxSpread, historyCap];
-  const updateFeedArgs = [newFeedId, heartbeat, maxDev, maxAge, maxSkew, maxSpread];
+  // oracle_v2 ABI: ceiling and step immediately follow maxDeviationBps
+  const feedArgs = [
+    newFeedId,
+    decimals,
+    heartbeat,
+    maxDev,
+    maxDevCeiling,
+    devStepPerHr,
+    maxAge,
+    maxSkew,
+    maxSpread,
+    historyCap,
+  ];
+  const updateFeedArgs = [
+    newFeedId,
+    heartbeat,
+    maxDev,
+    maxDevCeiling,
+    devStepPerHr,
+    maxAge,
+    maxSkew,
+    maxSpread,
+  ];
 
   const [recoverFeedId, setRecoverFeedId] = useState("GNOT/USD");
   const [recoverBps, setRecoverBps] = useState("2000");
   const recoverFeed = onChainState?.feeds?.find((f) => f.feed_id === recoverFeedId) ?? null;
-  const buildRecoverArgs = (bps: string) =>
-    recoverFeed
+  const buildRecoverArgs = (bps: string) => {
+    const isUsdc = recoverFeedId.toUpperCase() === "USDC/USD";
+    const defaultCeil = isUsdc ? 2500 : 3000;
+    const defaultStep = isUsdc ? 200 : 300;
+    const parsedBps = Math.max(0, Number.parseInt(bps, 10) || 0);
+    const baseCeil = recoverFeed?.max_deviation_ceiling_bps ?? defaultCeil;
+    const ceiling = String(Math.min(5000, Math.max(parsedBps, baseCeil)));
+    const step = String(recoverFeed?.deviation_step_bps_per_hour ?? defaultStep);
+    return recoverFeed
       ? [
           recoverFeedId,
           String(recoverFeed.heartbeat_sec),
           bps,
+          ceiling,
+          step,
           String(recoverFeed.max_publish_age_sec),
           String(recoverFeed.max_future_skew_sec),
           String(recoverFeed.max_spread_sec),
         ]
-      : [recoverFeedId, "300", bps, "60", "15", "30"];
+      : [recoverFeedId, "300", bps, ceiling, step, "60", "15", "30"];
+  };
+
+  const handleFetchForceSyncBundle = async () => {
+    setFetchingForceSync(true);
+    try {
+      const aggBase = (network.aggregatorUrl || "/api/pull").replace(/\/+$/, "");
+      const resp = await fetch(`${aggBase}/v1/prices/${encodeURIComponent(recoverFeedId)}?fresh=1`);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const bundle = (await resp.json()) as {
+        packed_observations?: string;
+        signer_count?: number;
+        threshold?: number;
+      };
+      if (!bundle.packed_observations) {
+        throw new Error("Empty packed_observations in pull response");
+      }
+      setForceSyncPacked(bundle.packed_observations);
+      onNotify(
+        "success",
+        `Fetched Fresh ${recoverFeedId} Bundle`,
+        `${bundle.signer_count ?? 0}/${bundle.threshold ?? 3} signatures ready for ForceSyncPricePacked`
+      );
+    } catch (err) {
+      onNotify(
+        "error",
+        `Failed to fetch ${recoverFeedId} bundle`,
+        err instanceof Error ? err.message : String(err)
+      );
+    } finally {
+      setFetchingForceSync(false);
+    }
+  };
 
   return (
     <div>
@@ -212,6 +282,22 @@ export function GovernancePanel({
             <div className="field">
               <label>Max Deviation (bps)</label>
               <input className="input mono" value={maxDev} onChange={(e) => setMaxDev(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Deviation Ceiling (bps, &le; 5000)</label>
+              <input
+                className="input mono"
+                value={maxDevCeiling}
+                onChange={(e) => setMaxDevCeiling(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>Deviation Step (bps / hr)</label>
+              <input
+                className="input mono"
+                value={devStepPerHr}
+                onChange={(e) => setDevStepPerHr(e.target.value)}
+              />
             </div>
             <div className="field">
               <label>Max Publish Age (sec)</label>
@@ -432,13 +518,16 @@ export function GovernancePanel({
               </div>
               {recoverFeed && (
                 <span className="badge badge-info mono">
-                  Current max dev: {recoverFeed.max_deviation_bps} bps
+                  Base: {recoverFeed.max_deviation_bps} &middot; Eff:{" "}
+                  {recoverFeed.effective_max_deviation_bps ?? recoverFeed.max_deviation_bps} &middot; Ceil:{" "}
+                  {recoverFeed.max_deviation_ceiling_bps ?? "—"} bps (+
+                  {recoverFeed.deviation_step_bps_per_hour ?? 0}/hr)
                 </span>
               )}
             </div>
             <p className="small muted" style={{ marginTop: 0 }}>
-              If a feed stayed stale while the market moved more than its max deviation, every new round
-              is rejected. Temporarily widen the limit, wait for the next relayer push, then restore it.
+              If a feed stayed stale while the market moved more than its max deviation, temporarily widen
+              the limit (ceiling auto-clamped &le; 5000 bps) or use ForceSyncPricePacked below.
             </p>
             <div className="grid-2" style={{ gap: 10 }}>
               <div className="field">
@@ -491,6 +580,66 @@ export function GovernancePanel({
                 onClick={() => void copyCli("UpdateFeedConfig", buildRecoverArgs(recoverBps))}
               >
                 <Copy size={12} /> CLI
+              </button>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <div className="card-title">
+                <ShieldAlert size={16} color="var(--brand-light)" />
+                Emergency Force Sync (`ForceSyncPricePacked`)
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={fetchingForceSync}
+                onClick={() => void handleFetchForceSyncBundle()}
+              >
+                {fetchingForceSync ? "Fetching..." : `Fetch Fresh ${recoverFeedId} Bundle`}
+              </button>
+            </div>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              Admin-only recovery on <span className="mono">oracle_v2</span>: bypasses deviation and TWAP
+              bounds for one sync while still verifying fresh M-of-N Ed25519 signatures and per-signer
+              anti-replay.
+            </p>
+            <div className="field">
+              <label>Packed M-of-N Observations ({recoverFeedId})</label>
+              <textarea
+                className="input mono"
+                rows={3}
+                placeholder="Paste or fetch packed M-of-N observations (price,ts,pub,sig;...)"
+                value={forceSyncPacked}
+                onChange={(e) => setForceSyncPacked(e.target.value)}
+              />
+            </div>
+            <div className="row-gap" style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!forceSyncPacked.trim()}
+                onClick={() =>
+                  void onCallOracle(
+                    "ForceSyncPricePacked",
+                    [recoverFeedId, forceSyncPacked.trim()],
+                    `ForceSync ${recoverFeedId}`
+                  )
+                }
+              >
+                Submit ForceSyncPricePacked (Adena)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  void copyCli("ForceSyncPricePacked", [
+                    recoverFeedId,
+                    forceSyncPacked.trim() || "<packed-observations>",
+                  ])
+                }
+              >
+                <Copy size={12} /> Copy CLI
               </button>
             </div>
           </div>

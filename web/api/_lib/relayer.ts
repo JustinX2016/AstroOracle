@@ -215,10 +215,12 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
 
       if (onChainFeed.has_price && onChainFeed.price > 0) {
         const dev = calcDeviationBpsBigInt(onChainFeed.price, selectedPrice);
-        if (onChainFeed.max_deviation_bps > 0 && dev > onChainFeed.max_deviation_bps) {
+        const maxAllowedDev =
+          onChainFeed.effective_max_deviation_bps ?? onChainFeed.max_deviation_bps;
+        if (maxAllowedDev > 0 && dev > maxAllowedDev) {
           skippedFeeds.push({
             feedId: bundle.feed_id,
-            reason: `circuit_breaker_deviation_${dev}_gt_${onChainFeed.max_deviation_bps}`,
+            reason: `circuit_breaker_deviation_${dev}_gt_${maxAllowedDev}`,
           });
           continue;
         }

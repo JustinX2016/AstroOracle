@@ -54,6 +54,9 @@ export interface OnChainFeedState {
   decimals: number;
   heartbeat_sec: number;
   max_deviation_bps: number;
+  max_deviation_ceiling_bps?: number;
+  deviation_step_bps_per_hour?: number;
+  effective_max_deviation_bps?: number;
   max_publish_age_sec: number;
   max_future_skew_sec: number;
   max_spread_sec: number;
@@ -108,7 +111,7 @@ export function getOracleEnvConfig(): OracleEnvConfig {
   const chainId = (process.env.ASTRO_CHAIN_ID || "onyx-1").trim();
   const realmPath = (
     process.env.ASTRO_REALM_PATH ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle"
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2"
   ).trim();
   const gnoRpcUrl = (process.env.ASTRO_GNO_RPC || "https://rpc.onyx.testnets.gno.land:443")
     .trim()

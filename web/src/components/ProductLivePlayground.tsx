@@ -84,7 +84,7 @@ export function ProductLivePlayground({
   const porBase = (network.porUrl || "/api/por").replace(/\/+$/, "");
   const boltRealm =
     network.boltRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
   const porRealm =
     network.porRealm ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por";
@@ -634,18 +634,26 @@ export function ProductLivePlayground({
           const notionalUsd = sizeDollars * boltLev;
           const estBase = markPrice > 0 ? notionalUsd / (markPrice / 1e8) : 0;
 
+          const markBig = BigInt(Math.max(1, Math.round(markPrice)));
+          const acceptablePrice =
+            boltSide === "LONG"
+              ? (markBig * 10150n + 9999n) / 10000n
+              : (() => {
+                  const v = (markBig * 9850n) / 10000n;
+                  return v > 1n ? v : 1n;
+                })();
+
           const commitCli = buildGnokeyCallCommand({
             remote: network.rpcUrl,
             chainId: network.chainId,
             pkgPath: boltRealm,
-            func: "CommitPerpOrder",
+            func: "CommitOrder",
             args: [
               boltFeed,
               boltSide,
               String(Math.round(sizeDollars * 1e8)),
               String(boltLev * 10000),
-              String(markPrice),
-              "150",
+              String(acceptablePrice),
             ],
           });
 
@@ -774,7 +782,7 @@ export function ProductLivePlayground({
 
               <div className="playground-panel">
                 <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-                  <span className="small muted mono">Phase 1: CommitPerpOrder CLI (Block N)</span>
+                  <span className="small muted mono">Phase 1: CommitOrder CLI (Block N)</span>
                   <button
                     type="button"
                     className="btn btn-sm"

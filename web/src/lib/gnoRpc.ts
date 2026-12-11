@@ -225,10 +225,41 @@ export async function fetchVaultState(net: NetworkConfig): Promise<VaultState> {
 export async function fetchBoltState(net: NetworkConfig): Promise<BoltRealmState> {
   const realmPath =
     net.boltRealm ||
-    net.vaultRealm.replace(/\/demo_vault$/, "/bolt") ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+    net.vaultRealm.replace(/\/demo_vault$/, "/bolt_v2") ||
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
   const jsonStr = await qEvalString(net, realmPath, "ExportBoltJSON()");
-  return JSON.parse(jsonStr) as BoltRealmState;
+  const raw = JSON.parse(jsonStr) as Partial<BoltRealmState>;
+  if (Array.isArray(raw.active_orders) || Array.isArray(raw.recent_orders)) {
+    const activeOrders = Array.isArray(raw.active_orders) ? raw.active_orders : [];
+    const recentOrders = Array.isArray(raw.recent_orders) ? raw.recent_orders : [];
+    return {
+      min_delay_blocks: raw.min_delay_blocks ?? 1,
+      max_settle_window_sec: raw.max_settle_window_sec ?? 180,
+      max_tick_age_sec: raw.max_tick_age_sec ?? 60,
+      total_orders: raw.total_orders ?? 0,
+      active_count: raw.active_count ?? activeOrders.length,
+      settled_count: raw.settled_count ?? 0,
+      cancelled_count: raw.cancelled_count ?? 0,
+      active_orders: activeOrders,
+      recent_orders: recentOrders,
+      orders: [...activeOrders, ...recentOrders],
+    };
+  }
+  const legacyOrders = Array.isArray(raw.orders) ? raw.orders : [];
+  const activeOrders = legacyOrders.filter((o) => o.status === "COMMITTED");
+  const recentOrders = legacyOrders.filter((o) => o.status !== "COMMITTED");
+  return {
+    min_delay_blocks: raw.min_delay_blocks ?? 1,
+    max_settle_window_sec: raw.max_settle_window_sec ?? 180,
+    max_tick_age_sec: raw.max_tick_age_sec ?? 60,
+    total_orders: raw.total_orders ?? legacyOrders.length,
+    active_count: raw.active_count ?? activeOrders.length,
+    settled_count: raw.settled_count ?? 0,
+    cancelled_count: raw.cancelled_count ?? 0,
+    active_orders: activeOrders,
+    recent_orders: recentOrders,
+    orders: legacyOrders,
+  };
 }
 
 export async function fetchPoRState(net: NetworkConfig): Promise<PoRRealmState> {

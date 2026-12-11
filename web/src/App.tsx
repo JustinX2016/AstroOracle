@@ -81,9 +81,9 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     gnowebUrl: "https://onyx.testnets.gno.land",
     faucetUrl: "https://onyx.testnets.gno.land/faucet",
     explorerUrl: "https://gnoscan.io",
-    oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle",
+    oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
     vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
-    boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt",
+    boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
     registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
     aggregatorUrl: "/api/pull",
@@ -99,9 +99,9 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     gnowebUrl: "http://127.0.0.1:8888",
     faucetUrl: "",
     explorerUrl: "",
-    oracleRealm: "gno.land/r/astrooracle/oracle",
+    oracleRealm: "gno.land/r/astrooracle/oracle_v2",
     vaultRealm: "gno.land/r/astrooracle/demo_vault",
-    boltRealm: "gno.land/r/astrooracle/bolt",
+    boltRealm: "gno.land/r/astrooracle/bolt_v2",
     porRealm: "gno.land/r/astrooracle/por",
     registryRealm: "gno.land/r/astrooracle/registry",
     aggregatorUrl: "http://127.0.0.1:8080",
@@ -110,7 +110,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v5";
+const STORAGE_KEY = "astrooracle_network_overrides_v6";
 const THEME_STORAGE_KEY = "astrooracle_theme";
 const ONCHAIN_CACHE_KEY = "astrooracle_last_onchain_v1";
 
@@ -508,26 +508,24 @@ export function App() {
 
   const resolvedBoltRealm =
     activeNetwork.boltRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt";
+    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
 
   const handleBoltCommit = async (params: {
     feedID: string;
     side: "LONG" | "SHORT";
     sizeUSD: string;
     leverageBps: string;
-    refPrice: string;
-    maxSlippageBps: string;
+    acceptablePrice: string;
   }) => {
     await handleCallRealm(
       resolvedBoltRealm,
-      "CommitPerpOrder",
+      "CommitOrder",
       [
         params.feedID,
         params.side,
         params.sizeUSD,
         params.leverageBps,
-        params.refPrice,
-        params.maxSlippageBps,
+        params.acceptablePrice,
       ],
       `Commit ${params.feedID} ${params.side}`
     );
@@ -535,13 +533,12 @@ export function App() {
 
   const handleBoltSettle = async (params: {
     orderID: string;
-    streamSeq: string;
     packedObservations: string;
   }) => {
     await handleCallRealm(
       resolvedBoltRealm,
-      "SettlePerpOrderWithBolt",
-      [params.orderID, params.streamSeq, params.packedObservations],
+      "SettleOrder",
+      [params.orderID, params.packedObservations],
       `Settle Bolt #${params.orderID}`
     );
   };
