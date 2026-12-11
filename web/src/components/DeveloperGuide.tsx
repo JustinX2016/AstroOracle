@@ -1,22 +1,47 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  ChevronDown,
+  ArrowRightLeft,
+  BookOpen,
+  CheckCircle2,
   Code2,
   Copy,
   ExternalLink,
+  FileCode2,
   Globe,
+  KeyRound,
   Layers,
-  Package,
   Play,
   Rocket,
+  Search,
+  ShieldCheck,
   Terminal,
-  Zap,
 } from "lucide-react";
-import { copyToClipboard } from "../lib/format";
+import {
+  ABI_ENTRIES,
+  ACTIVE_SIGNERS,
+  CRYPTO_SPEC_DIAGRAM,
+  DELIVERY_COMPARISON,
+  DOCS_COPY,
+  DOCS_SECTIONS,
+  GITHUB_DOC_LINKS,
+  LIVE_CONTRACTS,
+  MIGRATION_CHECKLIST,
+  MIGRATION_ROWS,
+  ONCHAIN_ERROR_REF,
+  QUICKSTART_STEPS,
+  REGISTERED_FEEDS,
+  SECURITY_CHECKLIST,
+  WIRE_FORMAT_SAMPLE,
+  buildIntegrationSnippets,
+  pickText,
+  type AbiRealmFilter,
+  type CookbookTabId,
+  type DocSectionMeta,
+} from "../data/developerDocs";
+import { copyToClipboard, truncateMiddle } from "../lib/format";
 import { qRender } from "../lib/gnoRpc";
 import { UI_COPY, type Locale } from "../lib/i18n";
-import { AnimatedTabs } from "./animate-ui";
 import type { NetworkConfig } from "../types/oracle";
 
 interface DeveloperGuideProps {
@@ -24,8 +49,6 @@ interface DeveloperGuideProps {
   locale?: Locale;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
-
-type CodeTab = "gnolang" | "perps" | "sdk" | "api" | "deploy" | "push";
 
 interface EndpointTestResult {
   id: string;
@@ -35,302 +58,251 @@ interface EndpointTestResult {
   ok: boolean;
 }
 
-const ONCHAIN_ERROR_REF = [
-  {
-    code: "ErrReplayTimestamp",
-    realm: "oracle_v2",
-    cause: "Per-signer timestamp or batch median timestamp is not strictly newer than the last committed round.",
-    fix: "Use VerifyAndUpdateIfNewer for parallel same-block DeFi pulls/liquidations, or pass ?fresh=1 on Pull-API.",
-  },
-  {
-    code: "ErrCircuitBreaker",
-    realm: "oracle_v2",
-    cause: "Median price deviates beyond effective_max_deviation_bps (time-scaled up to ceiling <= 5000 bps).",
-    fix: "Wait for time-scaled ceiling step or recover safely via Admin ForceSyncPricePacked.",
-  },
-  {
-    code: "ErrStalePrice",
-    realm: "oracle_v2",
-    cause: "Latest round or packed observation exceeds maxAgeSec / MaxPublishAgeSec (60s) or minTimestamp.",
-    fix: "Fetch a fresh Pull bundle or causal Bolt tick (?fresh=1) before broadcasting.",
-  },
-  {
-    code: "ErrUnauthorized / ErrPaused / ErrFeedPaused",
-    realm: "oracle_v2",
-    cause: "Caller lacks Admin/Guardian role, or oracle/feed is emergency-paused.",
-    fix: "Check ExportStateJSON().global_paused & feed.paused; use Admin account or unpause first.",
-  },
-  {
-    code: "ErrInvalidMaxSpread / ErrInvalidFeedConfig",
-    realm: "oracle_v2",
-    cause: "maxSpreadSec <= 0, ceiling > 5000 bps, or ceiling < base max_deviation_bps.",
-    fix: "Set positive maxSpreadSec (e.g. 30s) and valid bounds in RegisterFeed / UpdateFeedConfig.",
-  },
-  {
-    code: "ErrTWAPDivergence / ErrInsufficientSamples",
-    realm: "oracle_v2",
-    cause: "Spot price diverges past TWAP bound or ring buffer has < minSamples in window.",
-    fix: "Query GetTWAPStrict with an appropriate windowSec or allow relayer heartbeats to populate rounds.",
-  },
-  {
-    code: "ErrPriceOverflow",
-    realm: "oracle_v2",
-    cause: "Scaled price in GetPriceNormalized overflows uint64 when scaling up decimals.",
-    fix: "Use targetDecimals appropriate for the asset (e.g. 6 for aUSDC, 8 for USD mark).",
-  },
-  {
-    code: "minimum 1-block delay / tick exceeds window",
-    realm: "bolt_v2",
-    cause: "SettleOrder called in commit block N, after 180s expiry, or tick.Timestamp <= commitTime.",
-    fix: "Wait >= block N+1 and query /v1/ticks/at?feed=...&after_ts=<commit_time>.",
-  },
-  {
-    code: "LONG/SHORT fill price slippage",
-    realm: "bolt_v2",
-    cause: "LONG fill > AcceptablePrice or SHORT fill < AcceptablePrice.",
-    fix: "Recompute directional acceptablePrice with computeAcceptablePriceBigInt(mark, side, slippageBps).",
-  },
-  {
-    code: "cannot cancel before settlement window expires",
-    realm: "bolt_v2",
-    cause: "CancelExpiredOrder called before CommitTime + 180s (anti-free-option protection).",
-    fix: "Wait until settlement window expires before calling CancelExpiredOrder.",
-  },
-];
-
-const LIVE_CONTRACTS = [
-  {
-    name: "oracle_v2 (Core Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    height: "1,772,678",
-    gas: "47,981,877",
-  },
-  {
-    name: "bolt_v2 (Astro Bolt Perp Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
-    height: "1,772,690",
-    gas: "17,561,314",
-  },
-  {
-    name: "por (Proof of Reserve Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
-    height: "1,705,973",
-    gas: "24,287,273",
-  },
-  {
-    name: "registry (Signer Onboarding)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
-    height: "1,705,974",
-    gas: "10,812,690",
-  },
-  {
-    name: "demo_vault_v2 (Consumer Realm v2)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
-    height: "1,775,746",
-    gas: "7,926,890",
-  },
-  {
-    name: "types_v2 (Codec, I128 & U128)",
-    path: "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types_v2",
-    height: "1,772,495",
-    gas: "21,067,810",
-  },
-  {
-    name: "verifier_v2 (Ed25519 Quorum)",
-    path: "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/verifier_v2",
-    height: "1,772,499",
-    gas: "12,396,332",
-  },
-  {
-    name: "ringbuf_v2 (Bounded Storage + TWAP)",
-    path: "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/ringbuf_v2",
-    height: "1,772,497",
-    gas: "7,484,909",
-  },
-];
+type RenderRealmId = "oracle_v2" | "bolt_v2" | "demo_vault_v2" | "por" | "registry";
 
 export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGuideProps) {
   const devCopy = UI_COPY[locale].dev;
-  const [codeTab, setCodeTab] = useState<CodeTab>("gnolang");
+  const t = DOCS_COPY[locale];
+
+  const [activeSection, setActiveSection] = useState<DocSectionMeta["id"]>("quickstart");
+  const [abiRealmFilter, setAbiRealmFilter] = useState<AbiRealmFilter>("all");
+  const [abiSearch, setAbiSearch] = useState("");
+  const [cookbookTab, setCookbookTab] = useState<CookbookTabId>("gnolang");
   const [namespace, setNamespace] = useState("g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x");
   const [keyName, setKeyName] = useState("astro_onyx");
+
+  const [testingEndpoint, setTestingEndpoint] = useState<string | null>(null);
+  const [endpointResult, setEndpointResult] = useState<EndpointTestResult | null>(null);
+  const [errorSearch, setErrorSearch] = useState("");
+
+  const [renderRealm, setRenderRealm] = useState<RenderRealmId>("oracle_v2");
   const [renderPath, setRenderPath] = useState("");
   const [renderOutput, setRenderOutput] = useState<string>("");
   const [renderErr, setRenderErr] = useState<string>("");
   const [loadingRender, setLoadingRender] = useState(false);
-  const [errorsExpanded, setErrorsExpanded] = useState(false);
-  const [testingEndpoint, setTestingEndpoint] = useState<string | null>(null);
-  const [endpointResult, setEndpointResult] = useState<EndpointTestResult | null>(null);
-
-  const consumerSnippet = `package my_protocol
-
-import (
-    "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types_v2"
-    "${network.oracleRealm}"
-)
-
-func BorrowWithPull(cur realm, feedID, packedObs string) types_v2.PriceData {
-    // 1. Atomically verify M-of-N Ed25519 signatures if Pull payload provided
-    if packedObs != "" {
-        oracle_v2.UpdatePricePacked(cross, feedID, packedObs)
-    }
-    // 2. Enforce active status & freshness bound (e.g. 60 seconds)
-    pd, err := oracle_v2.GetPriceStrict(feedID, 60)
-    if err != nil {
-        panic(err)
-    }
-    return pd
-}`;
-
-  const boltRealmPath =
-    network.boltRealm ||
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
-
-  const perpsSnippet = `// 1) Gnolang Perps Adapter (parallel same-block safe + 6-decimal aUSDC normalization)
-import (
-    "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types_v2"
-    "${network.oracleRealm}"
-)
-
-func SettleOrLiquidate(cur realm, feedID, packedObs string, commitTime int64) (types_v2.PriceData, types_v2.PriceData) {
-    // Concurrent-safe: ignores ErrReplayTimestamp when two txs settle in the same block
-    fill, err := oracle_v2.VerifyAndUpdateIfNewer(cross, feedID, packedObs, commitTime+1, 60)
-    if err != nil {
-        panic(err)
-    }
-    // Scale 8-decimal oracle price to 6-decimal collateral (aUSDC)
-    norm6, err := oracle_v2.GetPriceNormalized(feedID, 60, 6)
-    if err != nil {
-        panic(err)
-    }
-    return fill, norm6
-}
-
-// 2) TypeScript Client: atomic Approve(aUSDC) + CommitOrder, then causal SettleOrder
-import { AstroOracleClient } from "@astrooracle/sdk";
-
-const astro = AstroOracleClient.forOnyx({ oracleRealm: "${network.oracleRealm}", boltRealm: "${boltRealmPath}" });
-const approveMsg = astro.buildCallMessage({
-  caller,
-  pkgPath: "gno.land/r/.../ausdc",
-  func: "Approve",
-  args: [perpsVaultAddr, "1000000000"],
-});
-const commitMsg = astro.buildBoltV2CommitMessage({
-  caller,
-  feedID: "BTC/USD",
-  side: "LONG",
-  sizeUSD: 1000_00000000,
-  leverageBps: 100000,
-  acceptablePrice: maxFillPrice1e8,
-});
-await astro.executeMessagesViaAdena({ messages: [approveMsg, commitMsg], memo: "Approve + CommitOrder" });
-
-const causalTick = await astro.fetchBoltTickAfter("BTC/USD", commitTime);
-const settleMsg = astro.buildBoltV2SettleMessage({
-  caller,
-  orderID,
-  packedObservations: causalTick.packed_observations,
-});`;
-
-  const deploySnippet = `# Sequential Onyx v2 deployment (wait for vm/qfile enablement between packages:
-# p/types_v2 -> p/ringbuf_v2 -> p/verifier_v2 -> r/oracle_v2 -> r/bolt_v2 -> r/demo_vault_v2)
-powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-onyx.ps1 \`
-  -Namespace "${namespace}" \`
-  -KeyName "${keyName}" \`
-  -Bootstrap
-
-# Inspect CLI flags for gnokey maketx addpkg / call:
-gnokey maketx call -pkgpath "${network.oracleRealm}" -func "UpdatePricePacked" -args "BTC/USD" -args "<packed>" -chainid "${network.chainId}" -remote "${network.rpcUrl}" ${keyName}`;
-
-  const pushSnippet = `# Fetch live 8-CEX medians (Coinbase, Kraken, Binance.US, Bitstamp, KuCoin, OKX, Binance, Bybit)
-# and push 3 M-of-N signed batch rounds onto oracle_v2:
-cd offchain
-go run ./cmd/astro-push \`
-  -chain-id ${network.chainId} \`
-  -realm ${network.oracleRealm} \`
-  -vault ${network.vaultRealm} \`
-  -remote ${network.rpcUrl} \`
-  -rounds 3 -eval-vault=true`;
 
   const originBase =
     typeof window !== "undefined" ? window.location.origin : "https://www.astroteam.site";
 
   const sdkAggregatorUrl = network.aggregatorUrl.startsWith("/")
     ? `${originBase}${network.aggregatorUrl}`
-    : network.aggregatorUrl;
+    : network.aggregatorUrl.replace(/\/+$/, "");
 
   const boltApiBase = (network.boltUrl || "/api/bolt").startsWith("/")
     ? `${originBase}${network.boltUrl || "/api/bolt"}`
     : (network.boltUrl || `${originBase}/api/bolt`).replace(/\/+$/, "");
 
-  const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
+  const porApiBase = (network.porUrl || "/api/por").startsWith("/")
+    ? `${originBase}${network.porUrl || "/api/por"}`
+    : (network.porUrl || `${originBase}/api/por`).replace(/\/+$/, "");
 
-const oracle = AstroOracleClient.forOnyx({
-  aggregatorUrl: "${sdkAggregatorUrl}",
-});
+  const rBase = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle";
+  const resolvedRealms: Record<RenderRealmId, string> = {
+    oracle_v2: network.oracleRealm || `${rBase}/oracle_v2`,
+    bolt_v2: network.boltRealm || `${rBase}/bolt_v2`,
+    demo_vault_v2: network.vaultRealm || `${rBase}/demo_vault_v2`,
+    por: network.porRealm || `${rBase}/por`,
+    registry: network.registryRealm || `${rBase}/registry`,
+  };
 
-// 1-line atomic Pull + DeFi call via Adena Wallet
-const { txHash } = await oracle.executeWithPullViaAdena({
-  caller: "g1youraddress...",
-  pkgPath: "${network.vaultRealm}",
-  func: "EvaluatePositionWithPull",
-  args: ["GNOT/USD", "10000000000", "6", "18000000000", "300"],
-  feedID: "GNOT/USD",
-});`;
+  const cookbookEntries = useMemo(
+    () =>
+      buildIntegrationSnippets({
+        chainId: network.chainId,
+        rpcUrl: network.rpcUrl,
+        oracleRealm: network.oracleRealm,
+        boltRealm: resolvedRealms.bolt_v2,
+        vaultRealm: resolvedRealms.demo_vault_v2,
+        porRealm: resolvedRealms.por,
+        registryRealm: resolvedRealms.registry,
+        aggregatorUrl: sdkAggregatorUrl,
+        boltUrl: boltApiBase,
+        porUrl: porApiBase,
+        namespace: namespace.trim() || "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x",
+        keyName: keyName.trim() || "astro_onyx",
+      }),
+    [
+      network.chainId,
+      network.rpcUrl,
+      network.oracleRealm,
+      resolvedRealms.bolt_v2,
+      resolvedRealms.demo_vault_v2,
+      resolvedRealms.por,
+      resolvedRealms.registry,
+      sdkAggregatorUrl,
+      boltApiBase,
+      porApiBase,
+      namespace,
+      keyName,
+    ]
+  );
+
+  const activeCookbook =
+    cookbookEntries.find((c) => c.id === cookbookTab) ?? cookbookEntries[0];
+
+  const filteredAbi = useMemo(() => {
+    const q = abiSearch.trim().toLowerCase();
+    return ABI_ENTRIES.filter((entry) => {
+      if (abiRealmFilter !== "all" && entry.realm !== abiRealmFilter) return false;
+      if (!q) return true;
+      return (
+        entry.name.toLowerCase().includes(q) ||
+        entry.signature.toLowerCase().includes(q) ||
+        entry.realm.toLowerCase().includes(q) ||
+        entry.summary.en.toLowerCase().includes(q) ||
+        entry.summary.vi.toLowerCase().includes(q)
+      );
+    });
+  }, [abiRealmFilter, abiSearch]);
+
+  const filteredErrors = useMemo(() => {
+    const q = errorSearch.trim().toLowerCase();
+    if (!q) return ONCHAIN_ERROR_REF;
+    return ONCHAIN_ERROR_REF.filter(
+      (item) =>
+        item.code.toLowerCase().includes(q) ||
+        item.realm.toLowerCase().includes(q) ||
+        item.cause.en.toLowerCase().includes(q) ||
+        item.cause.vi.toLowerCase().includes(q) ||
+        item.fix.en.toLowerCase().includes(q) ||
+        item.fix.vi.toLowerCase().includes(q)
+    );
+  }, [errorSearch]);
 
   const apiEndpoints = [
     {
       id: "pull-health",
+      group: "Pull-API",
       method: "GET",
       url: `${sdkAggregatorUrl}/health`,
-      note: "Pull status, oracle_v2 realm, threshold & signer count",
+      note:
+        locale === "vi"
+          ? "Trạng thái Pull-API, realm oracle_v2, threshold & danh sách signer (cache 15s)"
+          : "Pull status, oracle_v2 realm, threshold & signer counts (s-maxage=15)",
+      testKind: "get" as const,
     },
     {
       id: "pull-prices",
+      group: "Pull-API",
       method: "GET",
-      url: `${sdkAggregatorUrl}/v1/prices?fresh=1`,
-      note: "M-of-N signed bundles (?fresh=1 3000ms per-IP cooldown)",
+      url: `${sdkAggregatorUrl}/v1/prices`,
+      note:
+        locale === "vi"
+          ? "Toàn bộ 5 bundle chữ ký M-of-N (?fresh=1 bỏ qua cache 4s; giới hạn 3000ms/IP)"
+          : "All 5 signed M-of-N bundles (?fresh=1 bypasses 4s cache; 3000ms/IP X-Astro-Fresh cooldown)",
+      testKind: "get" as const,
     },
     {
       id: "pull-rpc",
+      group: "Pull-API",
       method: "POST",
       url: `${sdkAggregatorUrl}/v1/rpc`,
-      note: "Whitelisted JSON-RPC proxy (status, health, abci_query, block)",
+      note:
+        locale === "vi"
+          ? "Proxy JSON-RPC chỉ cho phép status, health, abci_query, block (chặn method khác với 403)"
+          : "Hardened JSON-RPC proxy whitelisting status, health, abci_query, block (403 otherwise)",
+      testKind: "post-rpc" as const,
     },
     {
       id: "bolt-health",
+      group: "Bolt",
       method: "GET",
       url: `${boltApiBase}/health`,
-      note: "Bolt v2 realm status, interval_ms & quorum health",
+      note:
+        locale === "vi"
+          ? "Trạng thái stream Bolt v2, chu kỳ ms & số thuê bao WS"
+          : "Bolt v2 realm status, interval_ms & active subscriber metrics",
+      testKind: "get" as const,
     },
     {
       id: "bolt-ticks-at",
+      group: "Bolt",
       method: "GET",
       url: `${boltApiBase}/v1/ticks/at?feed=BTC%2FUSD&after_ts=${Math.floor(Date.now() / 1000) - 30}`,
-      note: "Causal Bolt tick lookup (tick.timestamp > after_ts)",
+      note:
+        locale === "vi"
+          ? "Truy vấn tick nhân quả đầu tiên có timestamp > after_ts cho SettleOrder"
+          : "Causal Bolt tick lookup (tick.timestamp > after_ts) for bolt_v2.SettleOrder",
+      testKind: "get" as const,
     },
     {
       id: "bolt-ws",
+      group: "Bolt",
       method: "WS",
       url: "wss://bolt.astroteam.site/v1/bolt/ws?feeds=BTC/USD,ETH/USD",
-      note: "24/7 RFC 6455 stream (max 256 subs / 16 per IP)",
+      note:
+        locale === "vi"
+          ? "Stream WebSocket RFC 6455 24/7 (tối đa 256 kết nối tổng / 16 mỗi IP -> 429)"
+          : "24/7 RFC 6455 WebSocket stream (max 256 subscribers total / 16 per IP -> 429)",
+      testKind: "none" as const,
+    },
+    {
+      id: "bolt-obs",
+      group: "Bolt",
+      method: "POST",
+      url: "https://bolt.astroteam.site/v1/bolt/observations",
+      note:
+        locale === "vi"
+          ? "Cổng nộp chữ ký cho validator độc lập (Bearer token, body tối đa 64 KiB)"
+          : "Federated signer ingestion endpoint (Authorization: Bearer <token>, 64 KiB cap)",
+      testKind: "none" as const,
+    },
+    {
+      id: "por-health",
+      group: "PoR",
+      method: "GET",
+      url: `${porApiBase}/health`,
+      note:
+        locale === "vi"
+          ? "Kiểm tra API Proof of Reserve (chế độ mô phỏng demo simulated: true)"
+          : "Proof of Reserve API health (hosted endpoint serves simulated: true demo presets)",
+      testKind: "get" as const,
     },
   ];
 
-  const testApiEndpoint = async (id: string, url: string) => {
+  const handleCopy = async (label: string, val: string) => {
+    const ok = await copyToClipboard(val);
+    onNotify(ok ? "info" : "error", ok ? `Copied ${label}` : "Copy failed");
+  };
+
+  const scrollToSection = (id: DocSectionMeta["id"]) => {
+    setActiveSection(id);
+    const el = document.getElementById(`doc-${id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const testApiEndpoint = async (
+    id: string,
+    url: string,
+    kind: "get" | "post-rpc"
+  ) => {
     setTestingEndpoint(id);
     const started = performance.now();
     try {
-      const resp = await fetch(url);
+      const resp =
+        kind === "post-rpc"
+          ? await fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "status", params: {} }),
+            })
+          : await fetch(url);
       const latencyMs = Math.max(1, Math.round(performance.now() - started));
       const text = await resp.text();
+      let formatted = text;
+      try {
+        formatted = JSON.stringify(JSON.parse(text), null, 2);
+      } catch {
+        // keep plain text
+      }
       setEndpointResult({
         id,
         status: resp.status,
         latencyMs,
         ok: resp.ok,
-        preview: text.length > 420 ? `${text.slice(0, 420)}...` : text,
+        preview: formatted.length > 900 ? `${formatted.slice(0, 900)}\n... (truncated)` : formatted,
       });
     } catch (err) {
       setEndpointResult({
@@ -345,24 +317,12 @@ const { txHash } = await oracle.executeWithPullViaAdena({
     }
   };
 
-  const activeCode =
-    codeTab === "gnolang"
-      ? consumerSnippet
-      : codeTab === "perps"
-      ? perpsSnippet
-      : codeTab === "sdk"
-      ? sdkSnippet
-      : codeTab === "deploy"
-      ? deploySnippet
-      : codeTab === "push"
-      ? pushSnippet
-      : "";
-
-  const fetchRender = async (argPath: string) => {
+  const fetchRender = async (argPath: string, realmOverride?: RenderRealmId) => {
+    const targetId = realmOverride ?? renderRealm;
     setLoadingRender(true);
     setRenderErr("");
     try {
-      const txt = await qRender(network, network.oracleRealm, argPath);
+      const txt = await qRender(network, resolvedRealms[targetId], argPath);
       setRenderOutput(txt);
     } catch (err) {
       setRenderOutput("");
@@ -372,8 +332,14 @@ const { txHash } = await oracle.executeWithPullViaAdena({
     }
   };
 
+  const quickRenderPaths =
+    renderRealm === "oracle_v2"
+      ? ["", "signers", "feed/GNOT/USD", "feed/BTC/USD"]
+      : [""];
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="landing-stack" style={{ gap: 18 }}>
+      {/* Hero Header */}
       <div className="hero-bar" style={{ marginBottom: 0 }}>
         <div>
           <div className="hero-eyebrow">{devCopy.eyebrow}</div>
@@ -399,285 +365,848 @@ const { txHash } = await oracle.executeWithPullViaAdena({
         </div>
       </div>
 
-      {/* Deployed Contracts Table */}
-      <div className="card" style={{ padding: "18px 0 8px" }}>
-        <div className="card-header" style={{ padding: "0 20px" }}>
-          <div className="card-title">
-            <Layers size={16} color="var(--cyan)" />
-            {devCopy.contractsTitle}
+      {/* GitHub Deep-Dive Markdown Reference Strip */}
+      <div className="docs-github-strip">
+        <span className="muted small" style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <BookOpen size={14} color="var(--brand-light)" />
+          {t.githubRefs}:
+        </span>
+        {GITHUB_DOC_LINKS.map((doc) => (
+          <a
+            key={doc.label}
+            href={doc.href}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-sm mono"
+            style={{ fontSize: 11.5 }}
+          >
+            {doc.label} <ExternalLink size={11} />
+          </a>
+        ))}
+      </div>
+
+      {/* 2-Column Docs Layout */}
+      <div className="docs-layout">
+        {/* Sticky Left TOC */}
+        <aside className="docs-toc">
+          <div className="card" style={{ padding: 14 }}>
+            <div className="small muted" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>
+              {t.quickNavTitle}
+            </div>
+            <nav className="docs-toc-list" aria-label="Documentation sections">
+              {DOCS_SECTIONS.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className={`docs-toc-btn ${activeSection === sec.id ? "active" : ""}`}
+                  onClick={() => scrollToSection(sec.id)}
+                >
+                  <span>{pickText(sec.label, locale)}</span>
+                </button>
+              ))}
+            </nav>
           </div>
-          <span className="badge badge-ok mono">{LIVE_CONTRACTS.length} / {LIVE_CONTRACTS.length} Live</span>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Module</th>
-                <th>Import / Realm Path</th>
-                <th>Deploy Height</th>
-                <th>Deploy Gas</th>
-                <th style={{ textAlign: "right" }}>Copy</th>
-              </tr>
-            </thead>
-            <tbody>
-              {LIVE_CONTRACTS.map((c) => (
-                <tr key={c.path}>
-                  <td style={{ fontWeight: 600 }}>{c.name}</td>
-                  <td className="mono small" style={{ color: "var(--brand-light)" }}>
-                    {c.path}
-                  </td>
-                  <td className="mono">#{c.height}</td>
-                  <td className="mono muted">{c.gas}</td>
-                  <td style={{ textAlign: "right" }}>
+
+          <div className="card" style={{ padding: 14 }}>
+            <div className="small muted" style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 10 }}>
+              {t.specsTitle}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }} className="small">
+              <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                <span className="muted">Chain ID</span>
+                <span className="badge badge-ok mono">{network.chainId}</span>
+              </div>
+              <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                <span className="muted">Quorum</span>
+                <span className="mono" style={{ fontWeight: 600 }}>3 / 4 Ed25519</span>
+              </div>
+              <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                <span className="muted">Contracts</span>
+                <span className="badge badge-info mono">8 / 8 Live</span>
+              </div>
+              <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                <span className="muted">TS SDK</span>
+                <span className="mono">@astrooracle/sdk v0.2.0</span>
+              </div>
+              <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                <span className="muted">Spec Tag</span>
+                <span className="mono">ASTRO_ORACLE_V1</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Docs Content Column */}
+        <div className="docs-main">
+          {/* 1. Quickstart Guide & Delivery Comparison */}
+          <section id="doc-quickstart" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <Rocket size={16} color="var(--brand-light)" />
+                  {t.quickstartTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.quickstartSub}
+                </div>
+              </div>
+              <span className="badge badge-ok mono">~8 min</span>
+            </div>
+
+            <div className="docs-step-grid" style={{ marginBottom: 18 }}>
+              {QUICKSTART_STEPS.map((st) => (
+                <div key={st.step} className="docs-step-card">
+                  <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                    <div className="row-gap" style={{ gap: 8 }}>
+                      <span className="badge badge-brand mono">STEP {st.step}</span>
+                      <span style={{ fontWeight: 700, fontSize: 14 }}>
+                        {pickText(st.title, locale)}
+                      </span>
+                    </div>
+                    <span className="muted mono small">{st.duration}</span>
+                  </div>
+                  <p className="muted small" style={{ margin: 0, lineHeight: 1.5 }}>
+                    {pickText(st.detail, locale)}
+                  </p>
+                  <div className="row-gap" style={{ justifyContent: "space-between", gap: 8, marginTop: "auto" }}>
+                    <code className="codebox" style={{ flex: 1, padding: "7px 10px", fontSize: 11.5 }}>
+                      {st.command}
+                    </code>
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={async () => {
-                        const ok = await copyToClipboard(c.path);
-                        onNotify(ok ? "info" : "error", ok ? "Copied package path" : "Copy failed");
-                      }}
+                      title="Copy command"
+                      onClick={() => void handleCopy(`Step ${st.step}`, st.command)}
                     >
                       <Copy size={12} />
                     </button>
-                  </td>
-                </tr>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Bottom Split: Code Reference + Live Render Inspector */}
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">
-              <Code2 size={16} color="var(--indigo)" />
-              {devCopy.integrationTitle}
             </div>
-            {codeTab !== "api" && (
+
+            <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>
+              {t.comparisonTitle}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Latency</th>
+                    <th>Gas &amp; Storage</th>
+                    <th>Entrypoint</th>
+                    <th>Best For</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {DELIVERY_COMPARISON.map((row) => (
+                    <tr key={row.model}>
+                      <td style={{ fontWeight: 600 }}>{row.model}</td>
+                      <td className="mono small">{row.latency}</td>
+                      <td className="small muted">{pickText(row.gasModel, locale)}</td>
+                      <td className="mono small" style={{ color: "var(--brand-light)" }}>
+                        {row.entrypoint}
+                      </td>
+                      <td className="small">{pickText(row.bestFor, locale)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 2. Contracts & ABI Reference */}
+          <section id="doc-contracts" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <Layers size={16} color="var(--cyan)" />
+                  {t.contractsTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.contractsSub}
+                </div>
+              </div>
+              <span className="badge badge-ok mono">
+                {LIVE_CONTRACTS.length} / {LIVE_CONTRACTS.length} Live
+              </span>
+            </div>
+
+            <div className="table-wrap" style={{ marginBottom: 20 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Module</th>
+                    <th>Import / Realm Path</th>
+                    <th>Addpkg / Enabled</th>
+                    <th>Gas</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {LIVE_CONTRACTS.map((c) => (
+                    <tr key={c.path}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{c.name}</div>
+                        <div className="muted small">{pickText(c.role, locale)}</div>
+                      </td>
+                      <td className="mono small" style={{ color: "var(--brand-light)", wordBreak: "break-all" }}>
+                        {c.path}
+                        {c.txHash && (
+                          <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                            TX: {truncateMiddle(c.txHash, 12, 8)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="mono small">
+                        #{c.height}
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          en: #{c.enabledHeight}
+                        </div>
+                      </td>
+                      <td className="mono small muted">{c.gas}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div className="row-gap" style={{ justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            title="Copy package path"
+                            onClick={() => void handleCopy(c.name, c.path)}
+                          >
+                            <Copy size={12} />
+                          </button>
+                          {c.txHash && (
+                            <button
+                              type="button"
+                              className="btn btn-sm mono"
+                              title="Copy deploy TX hash"
+                              onClick={() => void handleCopy("TX hash", c.txHash!)}
+                            >
+                              TX
+                            </button>
+                          )}
+                          {network.gnowebUrl && (
+                            <a
+                              href={`${network.gnowebUrl}/${c.path.replace("gno.land/", "")}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-sm"
+                              title="Open on GnoWeb"
+                            >
+                              <ExternalLink size={12} />
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="docs-search-row">
+              <div className="card-title" style={{ fontSize: 14 }}>
+                <FileCode2 size={15} color="var(--brand-light)" />
+                {t.abiTitle}
+              </div>
+              <div className="row-gap" style={{ flexWrap: "wrap" }}>
+                {(["all", "oracle_v2", "bolt_v2", "demo_vault_v2", "por", "registry"] as AbiRealmFilter[]).map(
+                  (rf) => (
+                    <button
+                      key={rf}
+                      type="button"
+                      className={`btn btn-sm mono ${abiRealmFilter === rf ? "btn-primary" : ""}`}
+                      onClick={() => setAbiRealmFilter(rf)}
+                    >
+                      {rf === "all" ? "All" : rf}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="row-gap" style={{ marginBottom: 12 }}>
+              <Search size={14} color="var(--text-muted)" />
+              <input
+                className="input mono"
+                style={{ flex: 1 }}
+                placeholder={t.abiSearchPlaceholder}
+                value={abiSearch}
+                onChange={(e) => setAbiSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Realm</th>
+                    <th>Function &amp; Signature</th>
+                    <th>Returns / Role</th>
+                    <th>Description</th>
+                    <th style={{ textAlign: "right" }}>Copy</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAbi.map((fn) => (
+                    <tr key={`${fn.realm}-${fn.name}`}>
+                      <td>
+                        <span className="badge badge-info mono">{fn.realm}</span>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }} className="mono small">
+                          {fn.name}
+                        </div>
+                        <div className="muted mono" style={{ fontSize: 11, wordBreak: "break-all" }}>
+                          {fn.signature}
+                        </div>
+                      </td>
+                      <td className="small">
+                        <span
+                          className={`badge mono ${
+                            fn.access === "Admin"
+                              ? "badge-warn"
+                              : fn.access === "Query"
+                              ? "badge-ok"
+                              : "badge-cyan"
+                          }`}
+                        >
+                          {fn.access}
+                        </span>
+                        <div className="muted mono" style={{ fontSize: 11, marginTop: 3 }}>
+                          {fn.returns}
+                        </div>
+                      </td>
+                      <td className="small muted">{pickText(fn.summary, locale)}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title="Copy signature"
+                          onClick={() => void handleCopy(fn.name, fn.signature)}
+                        >
+                          <Copy size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredAbi.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="muted small" style={{ textAlign: "center", padding: 18 }}>
+                        No matching contract entrypoints.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 3. Integration Cookbook (8 Copy-Ready Tabs) */}
+          <section id="doc-guides" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <Code2 size={16} color="var(--brand-light)" />
+                  {t.guidesTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.guidesSub}
+                </div>
+              </div>
               <button
                 type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  const ok = await copyToClipboard(activeCode);
-                  onNotify(ok ? "info" : "error", ok ? "Copied snippet" : "Copy failed");
-                }}
+                className="btn btn-sm btn-primary"
+                onClick={() => void handleCopy(activeCookbook.tabLabel, activeCookbook.code)}
               >
                 <Copy size={12} /> Copy
               </button>
-            )}
-          </div>
-
-          <div style={{ marginBottom: 12 }}>
-            <AnimatedTabs
-              value={codeTab}
-              onChange={setCodeTab}
-              layoutId="dev-code-glider"
-              variant="segmented"
-              items={[
-                { id: "gnolang" as CodeTab, label: "Gnolang", icon: <Code2 size={13} /> },
-                { id: "perps" as CodeTab, label: "Perps v2", icon: <Zap size={13} /> },
-                { id: "sdk" as CodeTab, label: "TS Pull-SDK", icon: <Package size={13} /> },
-                { id: "api" as CodeTab, label: "API Ref", icon: <Globe size={13} /> },
-                { id: "deploy" as CodeTab, label: "Deploy", icon: <Rocket size={13} /> },
-                { id: "push" as CodeTab, label: "Live Pusher", icon: <Terminal size={13} /> },
-              ]}
-            />
-          </div>
-
-          {codeTab === "deploy" && (
-            <div className="grid-2" style={{ gap: 10 }}>
-              <div className="field">
-                <label>Namespace (g1...)</label>
-                <input
-                  className="input mono"
-                  value={namespace}
-                  onChange={(e) => setNamespace(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>gnokey Name</label>
-                <input
-                  className="input mono"
-                  value={keyName}
-                  onChange={(e) => setKeyName(e.target.value)}
-                />
-              </div>
             </div>
-          )}
 
-          {codeTab === "api" ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Method</th>
-                      <th>Endpoint & Notes</th>
-                      <th style={{ textAlign: "right" }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {apiEndpoints.map((ep) => {
-                      const canFetchTest =
-                        ep.id === "pull-health" ||
-                        ep.id === "bolt-health" ||
-                        ep.id === "bolt-ticks-at";
-                      return (
-                        <tr key={ep.id}>
-                          <td>
-                            <span className="badge badge-brand mono">{ep.method}</span>
-                          </td>
-                          <td>
-                            <div className="mono small" style={{ color: "var(--brand-light)", wordBreak: "break-all" }}>
-                              {ep.url}
-                            </div>
-                            <div className="muted small">{ep.note}</div>
-                          </td>
-                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                            <div className="row-gap" style={{ justifyContent: "flex-end" }}>
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                title="Copy endpoint URL"
-                                onClick={async () => {
-                                  const ok = await copyToClipboard(ep.url);
-                                  onNotify(ok ? "info" : "error", ok ? "Copied endpoint URL" : "Copy failed");
-                                }}
-                              >
-                                <Copy size={12} />
-                              </button>
-                              {canFetchTest && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-primary"
-                                  disabled={testingEndpoint === ep.id}
-                                  onClick={() => void testApiEndpoint(ep.id, ep.url)}
-                                >
-                                  <Play size={11} /> {testingEndpoint === ep.id ? "..." : "Test"}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {endpointResult && (
-                <div className="codebox" style={{ minHeight: 90 }}>
-                  {`# ${endpointResult.id} -> HTTP ${endpointResult.status} (${endpointResult.latencyMs}ms)\n${endpointResult.preview}`}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="codebox">{activeCode}</div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">
-              <Terminal size={16} color="var(--emerald)" />
-              Live <code>vm/qrender</code> Explorer
-            </div>
-            <div className="row-gap">
-              {["", "signers", "feed/GNOT/USD", "feed/BTC/USD"].map((p) => (
+            <div className="docs-tabs-wrap" style={{ marginBottom: 14 }}>
+              {cookbookEntries.map((entry) => (
                 <button
-                  key={p || "root"}
+                  key={entry.id}
                   type="button"
-                  className="btn btn-sm mono"
-                  onClick={() => {
-                    setRenderPath(p);
-                    void fetchRender(p);
-                  }}
+                  className={`btn btn-sm ${cookbookTab === entry.id ? "btn-primary" : ""}`}
+                  onClick={() => setCookbookTab(entry.id)}
                 >
-                  :{p || "root"}
+                  {entry.tabLabel}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="row-gap" style={{ marginBottom: 12 }}>
-            <input
-              className="input mono"
-              style={{ flex: 1 }}
-              placeholder="Render path e.g. feed/GNOT/USD"
-              value={renderPath}
-              onChange={(e) => setRenderPath(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={loadingRender}
-              onClick={() => void fetchRender(renderPath)}
-            >
-              {loadingRender ? "Querying..." : "Query Render()"}
-            </button>
-          </div>
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>
+                {pickText(activeCookbook.title, locale)}
+              </div>
+              <div className="muted small" style={{ marginBottom: 10 }}>
+                {pickText(activeCookbook.description, locale)}
+              </div>
+              <div className="docs-callout">
+                <CheckCircle2 size={15} color="var(--brand-light)" style={{ flexShrink: 0, marginTop: 2 }} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  {activeCookbook.notes.map((n, idx) => (
+                    <span key={idx}>{pickText(n, locale)}</span>
+                  ))}
+                </div>
+              </div>
+            </div>
 
-          {renderErr && (
-            <div className="alert-banner alert-banner-err small mono">{renderErr}</div>
-          )}
+            {cookbookTab === "deploy" && (
+              <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
+                <div className="field">
+                  <label>Namespace (g1...)</label>
+                  <input
+                    className="input mono"
+                    value={namespace}
+                    onChange={(e) => setNamespace(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>gnokey Name</label>
+                  <input
+                    className="input mono"
+                    value={keyName}
+                    onChange={(e) => setKeyName(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
 
-          <div className="codebox" style={{ minHeight: 195 }}>
-            {renderOutput || "Click ':root', ':signers', or ':feed/GNOT/USD' to query live Markdown rendered directly by GnoVM."}
-          </div>
-        </div>
-      </div>
+            <div className="codebox codebox-pre">{activeCookbook.code}</div>
+          </section>
 
-      {/* Collapsible On-Chain Error & Panic Reference */}
-      <div className="card">
-        <div
-          className="card-header"
-          style={{ marginBottom: errorsExpanded ? 12 : 0, cursor: "pointer" }}
-          onClick={() => setErrorsExpanded((prev) => !prev)}
-        >
-          <div className="card-title">
-            <AlertTriangle size={16} color="var(--amber)" />
-            On-Chain Error &amp; Panic Reference (<code>oracle_v2</code> / <code>bolt_v2</code>)
-          </div>
-          <button type="button" className="btn btn-sm">
-            {errorsExpanded ? "Hide" : "Show ({0})".replace("{0}", String(ONCHAIN_ERROR_REF.length))}
-            <ChevronDown
-              size={13}
-              style={{
-                transform: errorsExpanded ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s ease",
-              }}
-            />
-          </button>
-        </div>
-        {errorsExpanded && (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Error / Panic</th>
-                  <th>Realm</th>
-                  <th>Cause</th>
-                  <th>Resolution</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ONCHAIN_ERROR_REF.map((item) => (
-                  <tr key={item.code}>
-                    <td className="mono small" style={{ color: "var(--brand-light)", fontWeight: 600 }}>
-                      {item.code}
-                    </td>
-                    <td>
-                      <span className="badge badge-ok mono">{item.realm}</span>
-                    </td>
-                    <td className="small">{item.cause}</td>
-                    <td className="small muted">{item.fix}</td>
+          {/* 4. Interactive REST / SSE / WS API Reference */}
+          <section id="doc-api" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <Globe size={16} color="var(--cyan)" />
+                  {t.apiTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.apiSub}
+                </div>
+              </div>
+              <span className="badge badge-cyan mono">CORS *</span>
+            </div>
+
+            <div className="table-wrap" style={{ marginBottom: 12 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Service</th>
+                    <th>Method</th>
+                    <th>Endpoint &amp; Rate Limits / Caching</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {apiEndpoints.map((ep) => (
+                    <tr key={ep.id}>
+                      <td>
+                        <span className="badge badge-info mono">{ep.group}</span>
+                      </td>
+                      <td>
+                        <span className="badge badge-brand mono">{ep.method}</span>
+                      </td>
+                      <td>
+                        <div className="mono small" style={{ color: "var(--brand-light)", wordBreak: "break-all" }}>
+                          {ep.url}
+                        </div>
+                        <div className="muted small">{ep.note}</div>
+                      </td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div className="row-gap" style={{ justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            title="Copy endpoint URL"
+                            onClick={() => void handleCopy(ep.id, ep.url)}
+                          >
+                            <Copy size={12} />
+                          </button>
+                          {ep.testKind !== "none" && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={testingEndpoint === ep.id}
+                              onClick={() =>
+                                void testApiEndpoint(
+                                  ep.id,
+                                  ep.url,
+                                  ep.testKind === "post-rpc" ? "post-rpc" : "get"
+                                )
+                              }
+                            >
+                              <Play size={11} /> {testingEndpoint === ep.id ? "..." : "Test"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {endpointResult && (
+              <div>
+                <div className="row-gap" style={{ marginBottom: 6 }}>
+                  <span className={`badge mono ${endpointResult.ok ? "badge-ok" : "badge-err"}`}>
+                    HTTP {endpointResult.status}
+                  </span>
+                  <span className="mono small muted">
+                    {endpointResult.id} · {endpointResult.latencyMs} ms
+                  </span>
+                </div>
+                <div className="codebox codebox-pre" style={{ minHeight: 110 }}>
+                  {endpointResult.preview}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 5. Cryptographic Payload, Active Quorum & Feed Bounds */}
+          <section id="doc-crypto" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <KeyRound size={16} color="var(--brand-light)" />
+                  {t.cryptoTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.cryptoSub}
+                </div>
+              </div>
+              <span className="badge badge-ok mono">Ed25519 + SHA-256</span>
+            </div>
+
+            <div className="docs-callout docs-callout-warn" style={{ marginBottom: 14 }}>
+              <AlertTriangle size={16} color="var(--amber)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>
+                {locale === "vi"
+                  ? "Tách biệt Domain: Chữ ký gắn liền với (chainID, realmPath, feedID). Chữ ký tạo cho realm v1 sẽ bị từ chối trên oracle_v2."
+                  : "Domain Isolation: Every signature binds to (chainID, realmPath, feedID). Signatures generated for v1 are cryptographically rejected on oracle_v2."}
+              </span>
+            </div>
+
+            <div className="grid-2" style={{ marginBottom: 18 }}>
+              <div>
+                <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                  Canonical Binary Payload Layout
+                </div>
+                <div className="codebox codebox-pre">{CRYPTO_SPEC_DIAGRAM}</div>
+              </div>
+              <div>
+                <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                  MsgCall Packed Wire Format &amp; Time-Scaled Breaker Formula
+                </div>
+                <div className="codebox codebox-pre" style={{ marginBottom: 10 }}>
+                  {WIRE_FORMAT_SAMPLE}
+                </div>
+                <div className="codebox" style={{ fontSize: 12 }}>
+                  {"effectiveMaxDevBps = min(baseMaxDevBps + floor((now - latestTs) / 3600) * stepBpsPerHr, min(ceilingBps, 5000))"}
+                </div>
+              </div>
+            </div>
+
+            <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>
+              {t.signersTitle}
+            </div>
+            <div className="table-wrap" style={{ marginBottom: 18 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th>Ed25519 Public Key (Hex)</th>
+                    <th>Role</th>
+                    <th>Added</th>
+                    <th style={{ textAlign: "right" }}>Copy</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ACTIVE_SIGNERS.map((s) => (
+                    <tr key={s.pubKeyHex}>
+                      <td style={{ fontWeight: 600 }}>{s.label}</td>
+                      <td className="mono small" style={{ color: "var(--brand-light)", wordBreak: "break-all" }}>
+                        {s.pubKeyHex}
+                      </td>
+                      <td className="small muted">{pickText(s.role, locale)}</td>
+                      <td className="mono small">{s.height}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void handleCopy(s.label, s.pubKeyHex)}
+                        >
+                          <Copy size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>
+              {t.feedsTitle}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Feed ID</th>
+                    <th>Decimals</th>
+                    <th>Base Dev</th>
+                    <th>Ceiling Dev</th>
+                    <th>Step / Hr</th>
+                    <th>Heartbeat</th>
+                    <th>Max Age / Skew / Spread</th>
+                    <th>History Cap</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {REGISTERED_FEEDS.map((f) => (
+                    <tr key={f.feedId}>
+                      <td style={{ fontWeight: 700 }} className="mono">{f.feedId}</td>
+                      <td className="mono">{f.decimals}</td>
+                      <td className="mono">{f.baseMaxDevBps} bps</td>
+                      <td className="mono">{f.ceilingBps} bps</td>
+                      <td className="mono">+{f.stepBpsPerHr} bps</td>
+                      <td className="mono">{f.heartbeatSec}s</td>
+                      <td className="mono small">{f.maxAgeSec}s / {f.skewSec}s / {f.spreadSec}s</td>
+                      <td className="mono">{f.historyCap} rounds</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 6. Migration v1 -> v2 */}
+          <section id="doc-migration" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <ArrowRightLeft size={16} color="var(--cyan)" />
+                  {t.migrationTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.migrationSub}
+                </div>
+              </div>
+              <span className="badge badge-info mono">v1 -&gt; v2</span>
+            </div>
+
+            <div className="table-wrap" style={{ marginBottom: 16 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Component / Interface</th>
+                    <th>Legacy v1</th>
+                    <th>Hardened v2</th>
+                    <th>Impact &amp; Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {MIGRATION_ROWS.map((m) => (
+                    <tr key={m.area}>
+                      <td style={{ fontWeight: 600 }}>{m.area}</td>
+                      <td className="mono small muted">{m.v1}</td>
+                      <td className="mono small" style={{ color: "var(--emerald)" }}>
+                        {m.v2}
+                      </td>
+                      <td className="small muted">{pickText(m.note, locale)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="small" style={{ fontWeight: 700, marginBottom: 8 }}>
+              {t.migrationChecklistTitle}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {MIGRATION_CHECKLIST.map((item, idx) => (
+                <div key={idx} className="docs-callout">
+                  <span className="badge badge-brand mono">0{idx + 1}</span>
+                  <span>{pickText(item, locale)}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 7. Searchable Error Reference & Security Checklist */}
+          <section id="doc-errors" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <AlertTriangle size={16} color="var(--amber)" />
+                  {t.errorsTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.errorsSub}
+                </div>
+              </div>
+              <span className="badge badge-warn mono">{filteredErrors.length} entries</span>
+            </div>
+
+            <div className="row-gap" style={{ marginBottom: 12 }}>
+              <Search size={14} color="var(--text-muted)" />
+              <input
+                className="input mono"
+                style={{ flex: 1 }}
+                placeholder={t.errorSearchPlaceholder}
+                value={errorSearch}
+                onChange={(e) => setErrorSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="table-wrap" style={{ marginBottom: 18 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Error / Panic</th>
+                    <th>Realm</th>
+                    <th>Cause</th>
+                    <th>Resolution</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredErrors.map((item) => (
+                    <tr key={item.code}>
+                      <td className="mono small" style={{ color: "var(--brand-light)", fontWeight: 600 }}>
+                        {item.code}
+                      </td>
+                      <td>
+                        <span className="badge badge-ok mono">{item.realm}</span>
+                      </td>
+                      <td className="small">{pickText(item.cause, locale)}</td>
+                      <td className="small muted">{pickText(item.fix, locale)}</td>
+                    </tr>
+                  ))}
+                  {filteredErrors.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="muted small" style={{ textAlign: "center", padding: 18 }}>
+                        No matching error codes.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="card-title" style={{ fontSize: 14, marginBottom: 10 }}>
+              <ShieldCheck size={15} color="var(--emerald)" />
+              {t.securityTitle}
+            </div>
+            <div className="docs-checklist">
+              {SECURITY_CHECKLIST.map((item, idx) => (
+                <div key={idx} className="docs-step-card">
+                  <div className="row-gap" style={{ gap: 8 }}>
+                    <CheckCircle2 size={14} color="var(--emerald)" style={{ flexShrink: 0 }} />
+                    <span style={{ fontWeight: 600, fontSize: 13.5 }}>
+                      {pickText(item.title, locale)}
+                    </span>
+                  </div>
+                  <p className="muted small" style={{ margin: 0, lineHeight: 1.5 }}>
+                    {pickText(item.detail, locale)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 8. Multi-Realm Live vm/qrender Explorer */}
+          <section id="doc-inspector" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="card-title">
+                  <Terminal size={16} color="var(--emerald)" />
+                  {t.inspectorTitle}
+                </div>
+                <div className="muted small" style={{ marginTop: 4 }}>
+                  {t.inspectorSub}
+                </div>
+              </div>
+              <div className="row-gap" style={{ flexWrap: "wrap" }}>
+                <select
+                  className="input mono"
+                  style={{ width: "auto", padding: "5px 10px", fontSize: 12 }}
+                  value={renderRealm}
+                  onChange={(e) => {
+                    const nextRealm = e.target.value as RenderRealmId;
+                    setRenderRealm(nextRealm);
+                    setRenderPath("");
+                    void fetchRender("", nextRealm);
+                  }}
+                >
+                  <option value="oracle_v2">oracle_v2</option>
+                  <option value="bolt_v2">bolt_v2</option>
+                  <option value="demo_vault_v2">demo_vault_v2</option>
+                  <option value="por">por</option>
+                  <option value="registry">registry</option>
+                </select>
+                {quickRenderPaths.map((p) => (
+                  <button
+                    key={p || "root"}
+                    type="button"
+                    className="btn btn-sm mono"
+                    onClick={() => {
+                      setRenderPath(p);
+                      void fetchRender(p);
+                    }}
+                  >
+                    :{p || "root"}
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                {renderOutput && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void handleCopy("Render output", renderOutput)}
+                  >
+                    <Copy size={12} /> Copy
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="small mono muted" style={{ marginBottom: 8, wordBreak: "break-all" }}>
+              {resolvedRealms[renderRealm]}
+            </div>
+
+            <div className="row-gap" style={{ marginBottom: 12 }}>
+              <input
+                className="input mono"
+                style={{ flex: 1 }}
+                placeholder="Render path e.g. feed/GNOT/USD (leave blank for :root)"
+                value={renderPath}
+                onChange={(e) => setRenderPath(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={loadingRender}
+                onClick={() => void fetchRender(renderPath)}
+              >
+                {loadingRender ? "Querying..." : "Query Render()"}
+              </button>
+            </div>
+
+            {renderErr && (
+              <div className="alert-banner alert-banner-err small mono">{renderErr}</div>
+            )}
+
+            <div className="codebox codebox-pre" style={{ minHeight: 200 }}>
+              {renderOutput ||
+                "Select a realm above and click ':root', ':signers', or ':feed/GNOT/USD' to query live Markdown rendered directly by GnoVM."}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
