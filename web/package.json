@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "node scripts/build-relayer.mjs && tsc -b && vite build",
     "build:relayer": "node scripts/build-relayer.mjs",
+    "build:server": "node scripts/build-server.mjs",
     "preview": "vite preview",
     "typecheck:api": "tsc -p tsconfig.api.json --noEmit"
   },

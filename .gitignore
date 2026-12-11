@@ -16,6 +16,7 @@ coverage.txt
 *.tsbuildinfo
 web/node_modules/
 web/dist/
+web/dist-server/
 sdk/ts/node_modules/
 sdk/ts/dist/
 
