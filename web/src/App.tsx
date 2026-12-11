@@ -1,21 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { BecomeSignerPage } from "./components/BecomeSignerPage";
-import { BoltStreamsView } from "./components/BoltStreamsView";
-import { ConfigModal } from "./components/ConfigModal";
-import { DeveloperGuide } from "./components/DeveloperGuide";
-import { FeedsDashboard } from "./components/FeedsDashboard";
-import { GovernancePanel } from "./components/GovernancePanel";
 import { Header } from "./components/Header";
-import { LandingHome } from "./components/LandingHome";
-import { ProductDetailView } from "./components/ProductDetailView";
-import { ProductsPage } from "./components/ProductsPage";
-import { ProofOfReserveView } from "./components/ProofOfReserveView";
-import { PullVaultPlayground } from "./components/PullVaultPlayground";
-import { RoadmapPage } from "./components/RoadmapPage";
 import { Sidebar } from "./components/Sidebar";
-import { SignersMonitor } from "./components/SignersMonitor";
 import { ToastStack } from "./components/Toast";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { callRealmViaAdena, connectAdena, isAdenaInstalled, switchAdenaNetwork } from "./lib/adena";
 import { fetchAggregatorHealth, fetchAggregatorMetrics, fetchAggregatorPrices } from "./lib/aggregator";
 import {
@@ -26,6 +14,48 @@ import {
   fetchRegistryState,
   fetchVaultState,
 } from "./lib/gnoRpc";
+import { LOCALE_STORAGE_KEY, readInitialLocale, UI_COPY, type Locale } from "./lib/i18n";
+import { buildRouteUrl, parseRoute } from "./lib/routing";
+
+const BecomeSignerPage = lazy(() =>
+  import("./components/BecomeSignerPage").then((m) => ({ default: m.BecomeSignerPage }))
+);
+const BoltStreamsView = lazy(() =>
+  import("./components/BoltStreamsView").then((m) => ({ default: m.BoltStreamsView }))
+);
+const ConfigModal = lazy(() =>
+  import("./components/ConfigModal").then((m) => ({ default: m.ConfigModal }))
+);
+const DeveloperGuide = lazy(() =>
+  import("./components/DeveloperGuide").then((m) => ({ default: m.DeveloperGuide }))
+);
+const FeedsDashboard = lazy(() =>
+  import("./components/FeedsDashboard").then((m) => ({ default: m.FeedsDashboard }))
+);
+const GovernancePanel = lazy(() =>
+  import("./components/GovernancePanel").then((m) => ({ default: m.GovernancePanel }))
+);
+const LandingHome = lazy(() =>
+  import("./components/LandingHome").then((m) => ({ default: m.LandingHome }))
+);
+const ProductDetailView = lazy(() =>
+  import("./components/ProductDetailView").then((m) => ({ default: m.ProductDetailView }))
+);
+const ProductsPage = lazy(() =>
+  import("./components/ProductsPage").then((m) => ({ default: m.ProductsPage }))
+);
+const ProofOfReserveView = lazy(() =>
+  import("./components/ProofOfReserveView").then((m) => ({ default: m.ProofOfReserveView }))
+);
+const PullVaultPlayground = lazy(() =>
+  import("./components/PullVaultPlayground").then((m) => ({ default: m.PullVaultPlayground }))
+);
+const RoadmapPage = lazy(() =>
+  import("./components/RoadmapPage").then((m) => ({ default: m.RoadmapPage }))
+);
+const SignersMonitor = lazy(() =>
+  import("./components/SignersMonitor").then((m) => ({ default: m.SignersMonitor }))
+);
 import type {
   ActiveTab,
   AdenaAccount,
@@ -203,12 +233,20 @@ const REFRESH_SOURCE_DEADLINE_MS = 15000;
 const REFRESH_STALE_LOCK_MS = 25000;
 
 export function App() {
+  const [initialRoute] = useState(() =>
+    typeof window !== "undefined"
+      ? parseRoute(window.location.pathname, window.location.search)
+      : { tab: "home" as ActiveTab }
+  );
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
   const [activeNetId, setActiveNetId] = useState<string>("onyx");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("home");
-  const [selectedFeedId, setSelectedFeedId] = useState<string>("GNOT/USD");
-  const [selectedProductId, setSelectedProductId] = useState<string>("astro-pull");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
+  const [selectedFeedId, setSelectedFeedId] = useState<string>(initialRoute.feedId || "GNOT/USD");
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    initialRoute.productId || "astro-pull"
+  );
   const [configOpen, setConfigOpen] = useState(false);
+  const [locale, setLocale] = useState<Locale>(() => readInitialLocale());
 
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
   const [onChainState, setOnChainState] = useState<OnChainState | null>(() =>
@@ -251,6 +289,53 @@ export function App() {
       // ignore storage errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = `AstroOracle — ${UI_COPY[locale].tabs[activeTab].label}`;
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    } catch {
+      // ignore storage errors
+    }
+  }, [locale, activeTab]);
+
+  const navigate = useCallback(
+    (tab: ActiveTab, opts?: { productId?: string; feedId?: string; replace?: boolean }) => {
+      if (opts?.productId) setSelectedProductId(opts.productId);
+      if (opts?.feedId) setSelectedFeedId(opts.feedId);
+      setActiveTab(tab);
+      setMobileNavOpen(false);
+      if (typeof window !== "undefined") {
+        const nextUrl = buildRouteUrl(tab, {
+          productId: opts?.productId ?? selectedProductId,
+          feedId: opts?.feedId,
+        });
+        const curUrl = `${window.location.pathname}${window.location.search}`;
+        if (nextUrl !== curUrl) {
+          if (opts?.replace) {
+            window.history.replaceState(null, "", nextUrl);
+          } else {
+            window.history.pushState(null, "", nextUrl);
+          }
+        }
+      }
+    },
+    [selectedProductId]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePopState = () => {
+      const parsed = parseRoute(window.location.pathname, window.location.search);
+      if (parsed.productId) setSelectedProductId(parsed.productId);
+      if (parsed.feedId) setSelectedFeedId(parsed.feedId);
+      setActiveTab(parsed.tab);
+      setMobileNavOpen(false);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const adenaInstalled = isAdenaInstalled();
   const activeNetwork = networks.find((n) => n.id === activeNetId) ?? networks[0];
@@ -552,9 +637,7 @@ export function App() {
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
 
   const openProductDetail = (productId: string) => {
-    setSelectedProductId(productId);
-    setActiveTab("product-detail");
-    setMobileNavOpen(false);
+    navigate("product-detail", { productId });
   };
 
   const handleBoltCancel = async (orderID: string) => {
@@ -625,13 +708,11 @@ export function App() {
       <div className="workspace-layout">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setActiveTab(tab);
-            setMobileNavOpen(false);
-          }}
+          onSelectTab={(tab) => navigate(tab)}
           activeNetwork={activeNetwork}
           onChainState={onChainState}
           boltHealth={boltHealth}
+          locale={locale}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
         />
@@ -654,154 +735,173 @@ export function App() {
             onToggleMobileNav={() => setMobileNavOpen((v) => !v)}
             theme={theme}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            locale={locale}
+            onToggleLocale={() => setLocale((l) => (l === "en" ? "vi" : "en"))}
             onNotify={notify}
             loading={loading}
           />
 
           <main className="container">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            <ViewErrorBoundary
+              key={activeTab}
+              viewName={UI_COPY[locale].tabs[activeTab].label}
+              onResetHome={() => navigate("home")}
+            >
+              <Suspense
+                fallback={
+                  <div className="card" style={{ padding: 28 }}>
+                    <div className="row-gap">
+                      <span className="live-dot" />
+                      <span className="muted small mono">
+                        Loading {UI_COPY[locale].tabs[activeTab].label}...
+                      </span>
+                    </div>
+                  </div>
+                }
               >
-                {activeTab === "home" && (
-                  <LandingHome
-                    network={activeNetwork}
-                    chainStatus={chainStatus}
-                    onChainState={onChainState}
-                    aggHealth={aggHealth}
-                    bundles={bundles}
-                    onNavigateTab={setActiveTab}
-                    onOpenProductDetail={openProductDetail}
-                    onSelectFeedAndOpen={(fid) => {
-                      setSelectedFeedId(fid);
-                      setActiveTab("feeds");
-                    }}
-                    onNotify={notify}
-                  />
-                )}
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeTab}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {activeTab === "home" && (
+                      <LandingHome
+                        network={activeNetwork}
+                        chainStatus={chainStatus}
+                        onChainState={onChainState}
+                        aggHealth={aggHealth}
+                        bundles={bundles}
+                        locale={locale}
+                        onNavigateTab={(tab) => navigate(tab)}
+                        onOpenProductDetail={openProductDetail}
+                        onSelectFeedAndOpen={(fid) => navigate("feeds", { feedId: fid })}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "products" && (
-                  <ProductsPage
-                    network={activeNetwork}
-                    aggHealth={aggHealth}
-                    onChainState={onChainState}
-                    onNavigateTab={setActiveTab}
-                    onOpenProductDetail={openProductDetail}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "products" && (
+                      <ProductsPage
+                        network={activeNetwork}
+                        aggHealth={aggHealth}
+                        onChainState={onChainState}
+                        onNavigateTab={(tab) => navigate(tab)}
+                        onOpenProductDetail={openProductDetail}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "product-detail" && (
-                  <ProductDetailView
-                    productId={selectedProductId}
-                    network={activeNetwork}
-                    onChainState={onChainState}
-                    bundles={bundles}
-                    boltState={boltState}
-                    porState={porState}
-                    onSelectProduct={setSelectedProductId}
-                    onNavigateTab={setActiveTab}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "product-detail" && (
+                      <ProductDetailView
+                        productId={selectedProductId}
+                        network={activeNetwork}
+                        onChainState={onChainState}
+                        bundles={bundles}
+                        boltState={boltState}
+                        porState={porState}
+                        onSelectProduct={(pid) => navigate("product-detail", { productId: pid })}
+                        onNavigateTab={(tab) => navigate(tab)}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "roadmap" && <RoadmapPage onNavigateTab={setActiveTab} />}
+                    {activeTab === "roadmap" && <RoadmapPage onNavigateTab={(tab) => navigate(tab)} />}
 
-                {activeTab === "feeds" && (
-                  <FeedsDashboard
-                    network={activeNetwork}
-                    chainStatus={chainStatus}
-                    onChainState={onChainState}
-                    onChainError={onChainError}
-                    bundles={bundles}
-                    metrics={metrics}
-                    selectedFeedId={selectedFeedId}
-                    onSelectFeed={setSelectedFeedId}
-                    onPullUpdate={handlePullUpdate}
-                    onNavigateTab={setActiveTab}
-                    onOpenConfig={() => setConfigOpen(true)}
-                    onRefresh={() => void refreshAll()}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "feeds" && (
+                      <FeedsDashboard
+                        network={activeNetwork}
+                        chainStatus={chainStatus}
+                        onChainState={onChainState}
+                        onChainError={onChainError}
+                        bundles={bundles}
+                        metrics={metrics}
+                        selectedFeedId={selectedFeedId}
+                        onSelectFeed={(fid) => navigate("feeds", { feedId: fid, replace: true })}
+                        onPullUpdate={handlePullUpdate}
+                        onNavigateTab={(tab) => navigate(tab)}
+                        onOpenConfig={() => setConfigOpen(true)}
+                        onRefresh={() => void refreshAll()}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "bolt" && (
-                  <BoltStreamsView
-                    network={activeNetwork}
-                    boltState={boltState}
-                    boltHealth={boltHealth}
-                    chainStatus={chainStatus}
-                    onCommitOrder={handleBoltCommit}
-                    onSettleOrder={handleBoltSettle}
-                    onCancelOrder={handleBoltCancel}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "bolt" && (
+                      <BoltStreamsView
+                        network={activeNetwork}
+                        boltState={boltState}
+                        boltHealth={boltHealth}
+                        chainStatus={chainStatus}
+                        onCommitOrder={handleBoltCommit}
+                        onSettleOrder={handleBoltSettle}
+                        onCancelOrder={handleBoltCancel}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "por" && (
-                  <ProofOfReserveView
-                    network={activeNetwork}
-                    porState={porState}
-                    porHealth={porHealth}
-                    onPushPoRProof={handlePushPoRProof}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "por" && (
+                      <ProofOfReserveView
+                        network={activeNetwork}
+                        porState={porState}
+                        porHealth={porHealth}
+                        onPushPoRProof={handlePushPoRProof}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "pull" && (
-                  <PullVaultPlayground
-                    network={activeNetwork}
-                    bundles={bundles}
-                    vaultState={vaultState}
-                    onExecuteVaultPull={handleExecuteVaultPull}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "pull" && (
+                      <PullVaultPlayground
+                        network={activeNetwork}
+                        bundles={bundles}
+                        vaultState={vaultState}
+                        onExecuteVaultPull={handleExecuteVaultPull}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "signers" && (
-                  <SignersMonitor
-                    onChainState={onChainState}
-                    aggHealth={aggHealth}
-                    bundles={bundles}
-                    metrics={metrics}
-                    onNavigateTab={setActiveTab}
-                  />
-                )}
+                    {activeTab === "signers" && (
+                      <SignersMonitor
+                        onChainState={onChainState}
+                        aggHealth={aggHealth}
+                        bundles={bundles}
+                        metrics={metrics}
+                        onNavigateTab={(tab) => navigate(tab)}
+                      />
+                    )}
 
-                {activeTab === "become-signer" && (
-                  <BecomeSignerPage
-                    network={activeNetwork}
-                    onChainState={onChainState}
-                    registryState={registryState}
-                    account={account}
-                    onApplyAsSigner={handleApplyAsSigner}
-                    onReviewApplication={handleReviewApplication}
-                    onAddOracleSigner={handleAddOracleSigner}
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "become-signer" && (
+                      <BecomeSignerPage
+                        network={activeNetwork}
+                        onChainState={onChainState}
+                        registryState={registryState}
+                        account={account}
+                        onApplyAsSigner={handleApplyAsSigner}
+                        onReviewApplication={handleReviewApplication}
+                        onAddOracleSigner={handleAddOracleSigner}
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "governance" && (
-                  <GovernancePanel
-                    network={activeNetwork}
-                    onChainState={onChainState}
-                    account={account}
-                    onCallOracle={(func, args, label) =>
-                      handleCallRealm(activeNetwork.oracleRealm, func, args, label)
-                    }
-                    onNotify={notify}
-                  />
-                )}
+                    {activeTab === "governance" && (
+                      <GovernancePanel
+                        network={activeNetwork}
+                        onChainState={onChainState}
+                        account={account}
+                        onCallOracle={(func, args, label) =>
+                          handleCallRealm(activeNetwork.oracleRealm, func, args, label)
+                        }
+                        onNotify={notify}
+                      />
+                    )}
 
-                {activeTab === "developers" && (
-                  <DeveloperGuide network={activeNetwork} onNotify={notify} />
-                )}
-              </motion.div>
-            </AnimatePresence>
+                    {activeTab === "developers" && (
+                      <DeveloperGuide network={activeNetwork} locale={locale} onNotify={notify} />
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </Suspense>
+            </ViewErrorBoundary>
           </main>
 
           <footer className="app-footer">
@@ -811,12 +911,14 @@ export function App() {
         </div>
 
         {configOpen && (
-          <ConfigModal
-            network={activeNetwork}
-            onSave={handleSaveNetworkConfig}
-            onReset={handleResetNetworkConfig}
-            onClose={() => setConfigOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <ConfigModal
+              network={activeNetwork}
+              onSave={handleSaveNetworkConfig}
+              onReset={handleResetNetworkConfig}
+              onClose={() => setConfigOpen(false)}
+            />
+          </Suspense>
         )}
 
         <ToastStack

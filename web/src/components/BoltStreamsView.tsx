@@ -600,11 +600,27 @@ const settleMsg = astro.buildBoltV2SettleMessage({
             <span>{latestLatency ? `${latestLatency} ms fetch` : `${boltHealth?.interval_ms ?? 2000} ms cadence`}</span>
           </div>
           <div className="bolt-stat-chip mono">
-            <ShieldCheck size={13} color="var(--emerald)" />
+            <ShieldCheck
+              size={13}
+              color={
+                activeTick && activeTick.signer_count < 3 ? "var(--amber)" : "var(--emerald)"
+              }
+            />
             <span>
-              {activeTick ? `${activeTick.signer_count}/${activeTick.threshold}` : "3/3"} Ed25519 Quorum
+              {activeTick
+                ? activeTick.signer_count < 3
+                  ? `${transportMode === "ws" ? "250ms Live Feed" : "Stream"} (${
+                      activeTick.signer_count
+                    }/${activeTick.threshold} Local)`
+                  : `Quorum Ready (${activeTick.signer_count}/${activeTick.threshold})`
+                : "3/3 Ed25519 Quorum"}
             </span>
           </div>
+          {activeTick && activeTick.signer_count < 3 && (
+            <div className="bolt-stat-chip mono" style={{ borderColor: "rgba(245, 158, 11, 0.38)" }}>
+              <span style={{ color: "var(--amber)" }}>Settle needs 3/3 &rarr; Fresh Tick</span>
+            </div>
+          )}
           <div className="bolt-stat-chip mono">
             <span>
               Orders: {boltState?.settled_count ?? 0}/{boltState?.total_orders ?? 0} Settled &middot;{" "}
@@ -902,6 +918,22 @@ const settleMsg = astro.buildBoltV2SettleMessage({
                 </span>
               ) : (
                 <span className="muted small mono">Auto-verified at settle</span>
+              )}
+            </div>
+            <div className="bolt-causality-row">
+              <span className="muted small">Settle Quorum (&ge; 3 sigs)</span>
+              {settleTick ? (
+                <span
+                  className={`badge ${
+                    settleTick.signer_count >= 3 ? "badge-ok" : "badge-warn"
+                  }`}
+                >
+                  {settleTick.signer_count >= 3
+                    ? `Quorum Ready (${settleTick.signer_count}/${settleTick.threshold})`
+                    : `${settleTick.signer_count}/${settleTick.threshold} Local Stream — Click Fresh Tick`}
+                </span>
+              ) : (
+                <span className="muted small mono">Waiting tick...</span>
               )}
             </div>
             <div className="bolt-causality-row">

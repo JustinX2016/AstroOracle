@@ -7,6 +7,7 @@ interface PriceChartProps {
   decimals: number;
   twapRaw?: number;
   hasTwap?: boolean;
+  pullPriceRaw?: number;
 }
 
 export const PriceChart: React.FC<PriceChartProps> = ({
@@ -14,6 +15,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   decimals,
   twapRaw,
   hasTwap,
+  pullPriceRaw,
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -28,7 +30,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
-  const { maxVal, span, points, areaPath, linePath, twapY } = useMemo(() => {
+  const { maxVal, span, points, areaPath, linePath, twapY, pullY } = useMemo(() => {
     if (ordered.length === 0) {
       return {
         minVal: 0,
@@ -38,11 +40,15 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         areaPath: "",
         linePath: "",
         twapY: null as number | null,
+        pullY: null as number | null,
       };
     }
     const vals = ordered.map((r) => r.price);
     if (hasTwap && twapRaw && twapRaw > 0) {
       vals.push(twapRaw);
+    }
+    if (pullPriceRaw && pullPriceRaw > 0) {
+      vals.push(pullPriceRaw);
     }
     const rawMin = Math.min(...vals);
     const rawMax = Math.max(...vals);
@@ -74,6 +80,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       tY = padT + plotH - ((twapRaw - minV) / sp) * plotH;
     }
 
+    let pY: number | null = null;
+    if (pullPriceRaw && pullPriceRaw > 0) {
+      pY = padT + plotH - ((pullPriceRaw - minV) / sp) * plotH;
+    }
+
     return {
       minVal: minV,
       maxVal: maxV,
@@ -82,8 +93,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
       areaPath: area,
       linePath: line,
       twapY: tY,
+      pullY: pY,
     };
-  }, [ordered, twapRaw, hasTwap, plotW, plotH]);
+  }, [ordered, twapRaw, hasTwap, pullPriceRaw, plotW, plotH]);
 
   if (ordered.length === 0) {
     return (
@@ -98,6 +110,11 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   const activePoint =
     hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : points[points.length - 1];
+  const latestOnChainPrice = ordered[ordered.length - 1]?.price ?? 0;
+  const pullDiffBps =
+    pullPriceRaw && pullPriceRaw > 0 && latestOnChainPrice > 0
+      ? Math.round(((pullPriceRaw - latestOnChainPrice) * 10000) / latestOnChainPrice)
+      : null;
 
   const yTicks = [0, 0.5, 1].map((ratio) => ({
     val: maxVal - ratio * span,
@@ -138,6 +155,12 @@ export const PriceChart: React.FC<PriceChartProps> = ({
           <div className="chart-readout-sub">
             {formatUnixTime(activePoint.round.timestamp)} · {activePoint.round.signer_count} sigs
           </div>
+          {pullDiffBps !== null && pullPriceRaw && (
+            <div className="mono small" style={{ color: "#22d3ee", marginTop: 2 }}>
+              Pull ${formatFixed(pullPriceRaw, decimals)} ({pullDiffBps >= 0 ? "+" : ""}
+              {pullDiffBps} bps)
+            </div>
+          )}
         </div>
       </div>
 
@@ -195,6 +218,30 @@ export const PriceChart: React.FC<PriceChartProps> = ({
               fontFamily="JetBrains Mono, monospace"
             >
               TWAP
+            </text>
+          </g>
+        )}
+
+        {pullY !== null && (
+          <g>
+            <line
+              x1={padL}
+              y1={pullY}
+              x2={width - padR}
+              y2={pullY}
+              stroke="rgba(34,211,238,0.68)"
+              strokeDasharray="5 3"
+              strokeWidth="1.25"
+            />
+            <text
+              x={width - padR - 4}
+              y={pullY - 5}
+              textAnchor="end"
+              fill="#22d3ee"
+              fontSize="9.5"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              PULL
             </text>
           </g>
         )}

@@ -16,12 +16,62 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
   const [showRawMetrics, setShowRawMetrics] = useState(false);
 
   const onChainSigners = onChainState?.signers ?? [];
-  const activeBundleSigners = new Set<string>();
+  interface SignerTelemetry {
+    signedCount: number;
+    avgDevBps: number;
+    maxDevBps: number;
+    latestSkewSec: number;
+    hasSkew: boolean;
+    sampleFeed?: string;
+    samplePrice?: number;
+    sampleDecimals?: number;
+  }
+
+  const telemetryByPub = new Map<string, SignerTelemetry>();
+  const devAccByPub = new Map<string, number[]>();
+  const skewAccByPub = new Map<string, { ts: number; skew: number; feed: string; price: number; decimals: number }>();
+
   for (const b of bundles) {
     for (const o of b.observations) {
-      activeBundleSigners.add(o.pub_key_hex.toLowerCase());
+      const pub = o.pub_key_hex.toLowerCase();
+      const devs = devAccByPub.get(pub) ?? [];
+      if (b.median_price > 0) {
+        const dev = Math.round((Math.abs(o.price - b.median_price) * 10000) / b.median_price);
+        devs.push(dev);
+      }
+      devAccByPub.set(pub, devs);
+
+      const prev = skewAccByPub.get(pub);
+      const isPreferBtc = b.feed_id === "BTC/USD";
+      if (!prev || isPreferBtc || (prev.feed !== "BTC/USD" && o.timestamp > prev.ts)) {
+        skewAccByPub.set(pub, {
+          ts: o.timestamp,
+          skew: o.timestamp - b.median_timestamp,
+          feed: b.feed_id,
+          price: o.price,
+          decimals: b.decimals,
+        });
+      }
     }
   }
+
+  for (const [pub, devs] of devAccByPub.entries()) {
+    const sk = skewAccByPub.get(pub);
+    const sum = devs.reduce((a, b) => a + b, 0);
+    const max = devs.length > 0 ? Math.max(...devs) : 0;
+    telemetryByPub.set(pub, {
+      signedCount: devs.length,
+      avgDevBps: devs.length > 0 ? Math.round(sum / devs.length) : 0,
+      maxDevBps: max,
+      latestSkewSec: sk?.skew ?? 0,
+      hasSkew: Boolean(sk),
+      sampleFeed: sk?.feed,
+      samplePrice: sk?.price,
+      sampleDecimals: sk?.decimals,
+    });
+  }
+
+  const activeBundleSigners = new Set<string>(devAccByPub.keys());
 
   const usingPullFallback = onChainSigners.length === 0 && activeBundleSigners.size > 0;
   const displaySigners =
@@ -93,7 +143,7 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
           <div className="kpi-card">
             <div className="kpi-label">On-Chain Signers</div>
             <div className="kpi-value mono">{totalSigners}</div>
-            <div className="kpi-sub">Registered in `r/oracle`</div>
+            <div className="kpi-sub">Registered in `r/oracle_v2`</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Valid Submissions</div>
@@ -131,12 +181,37 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
         ) : (
           <div className="grid-3">
             {displaySigners.map((s) => {
-              const live = activeBundleSigners.has(s.pub_key_hex.toLowerCase());
+              const pubLower = s.pub_key_hex.toLowerCase();
+              const t = telemetryByPub.get(pubLower);
+              const signedCount = t?.signedCount ?? 0;
+              const isIndependent =
+                pubLower.startsWith("b71595b6") || s.label.toLowerCase() === "astroteam";
+
+              const healthBadge =
+                bundles.length === 0
+                  ? { cls: "", label: "Standby" }
+                  : signedCount >= bundles.length
+                  ? { cls: "badge-ok", label: "Online · Signing" }
+                  : signedCount > 0
+                  ? { cls: "badge-warn", label: `Partial (${signedCount}/${bundles.length})` }
+                  : { cls: "badge-err", label: "Offline" };
+
+              const skewText = t?.hasSkew
+                ? `${t.latestSkewSec >= 0 ? "+" : ""}${t.latestSkewSec}s`
+                : "—";
+              const skewWarn = Boolean(t?.hasSkew && Math.abs(t.latestSkewSec) > 5);
+
               return (
                 <div key={s.pub_key_hex} className="node-card">
                   <div className="node-card-top">
                     <div className="row-gap">
-                      <span className={s.active ? "live-dot" : "live-dot-off"} />
+                      <span
+                        className={
+                          s.active && (bundles.length === 0 || signedCount > 0)
+                            ? "live-dot"
+                            : "live-dot-off"
+                        }
+                      />
                       <strong className="mono">{s.label || "signer"}</strong>
                     </div>
                     <span className={`badge ${s.active ? "badge-ok" : "badge-err"}`}>
@@ -146,6 +221,15 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                         ? "ON-CHAIN ACTIVE"
                         : "REVOKED"}
                     </span>
+                  </div>
+
+                  <div className="row-gap" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+                    <span className={`badge ${isIndependent ? "badge-info" : ""}`}>
+                      {isIndependent ? "Independent Validator" : "Serverless Quorum"}
+                    </span>
+                    {isIndependent && (
+                      <span className="mono small muted">pull.astroteam.site</span>
+                    )}
                   </div>
 
                   <div>
@@ -163,11 +247,37 @@ export function SignersMonitor({ onChainState, aggHealth, bundles, metrics, onNa
                     </div>
                   </div>
 
-                  <div className="row-gap" style={{ justifyContent: "space-between" }}>
-                    <span className="small muted">Pull-API Live</span>
-                    <span className={`badge ${live ? "badge-info" : ""}`}>
-                      {live ? "Signing" : "Standby"}
-                    </span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 2 }}>
+                    <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                      <span className="small muted">Health</span>
+                      <span className={`badge ${healthBadge.cls}`}>{healthBadge.label}</span>
+                    </div>
+                    <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                      <span className="small muted">Feeds Signed</span>
+                      <span className="mono small">
+                        {bundles.length > 0 ? `${signedCount} / ${bundles.length}` : "—"}
+                      </span>
+                    </div>
+                    <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                      <span className="small muted">Median Dev (avg / max)</span>
+                      <span className="mono small">
+                        {signedCount > 0 ? `${t?.avgDevBps ?? 0} / ${t?.maxDevBps ?? 0} bps` : "—"}
+                      </span>
+                    </div>
+                    <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                      <span className="small muted">Timestamp Skew</span>
+                      <span className={`mono small ${skewWarn ? "badge badge-warn" : ""}`}>
+                        {skewText}
+                      </span>
+                    </div>
+                    {t?.sampleFeed && t.samplePrice !== undefined && (
+                      <div className="row-gap" style={{ justifyContent: "space-between" }}>
+                        <span className="small muted">Latest Quote ({t.sampleFeed})</span>
+                        <span className="mono small" style={{ fontWeight: 600 }}>
+                          ${formatFixed(t.samplePrice, t.sampleDecimals ?? 8)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );

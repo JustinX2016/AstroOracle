@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
+import { UI_COPY, type Locale } from "../lib/i18n";
 import { SlidingNumber } from "./animate-ui";
 import type {
   ActiveTab,
@@ -39,24 +40,11 @@ interface HeaderProps {
   onToggleMobileNav: () => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
+  locale: Locale;
+  onToggleLocale: () => void;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
   loading: boolean;
 }
-
-const TAB_TITLES: Record<ActiveTab, { label: string; sub: string }> = {
-  home: { label: "Overview", sub: "Institutional Oracle Network on Gno.land" },
-  products: { label: "Products", sub: "Pull, Push, Bolt Streams & Proof of Reserve" },
-  "product-detail": { label: "Product Architecture", sub: "Deep Technical Spec & SDK Code" },
-  roadmap: { label: "Roadmap", sub: "Phases A–G Live · Phases H–J Mainnet Track" },
-  feeds: { label: "Markets", sub: "On-Chain Spot & TWAP Guard Feeds" },
-  bolt: { label: "Bolt Streams", sub: "AstroDex High-Freq Commit-Reveal" },
-  por: { label: "Proof of Reserve", sub: "M-of-N Collateral Attestations & Mint Guard" },
-  pull: { label: "Pull Vault", sub: "Atomic Ed25519 Collateral Evaluation" },
-  signers: { label: "Signers", sub: "M-of-N Threshold Committee Health" },
-  "become-signer": { label: "Become a Signer", sub: "Validator & Signer Onboarding Portal" },
-  governance: { label: "Governance", sub: "Realm Parameters, Pause & Admin" },
-  developers: { label: "SDK & Docs", sub: "@astrooracle/sdk & GnoVM Contracts" },
-};
 
 export function Header({
   activeTab,
@@ -75,6 +63,8 @@ export function Header({
   onToggleMobileNav,
   theme,
   onToggleTheme,
+  locale,
+  onToggleLocale,
   onNotify,
   loading,
 }: HeaderProps) {
@@ -99,7 +89,8 @@ export function Header({
     account?.address && onChainState?.guardian && account.address === onChainState.guardian
   );
   const blockHeight = chainStatus?.latestBlockHeight ?? onChainState?.block_height ?? 0;
-  const pageMeta = TAB_TITLES[activeTab];
+  const copy = UI_COPY[locale];
+  const pageMeta = copy.tabs[activeTab];
   const boltRealm =
     activeNetwork.boltRealm ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
@@ -160,8 +151,8 @@ export function Header({
               <span className="telemetry-divider" />
               <span className="telemetry-pill-tag">
                 {boltHealth?.status === "ok" || aggHealth?.status === "ok"
-                  ? "API Live"
-                  : "Checking"}
+                  ? copy.header.apiLive
+                  : copy.header.checking}
               </span>
               <ChevronDown size={13} />
             </button>
@@ -247,10 +238,21 @@ export function Header({
             type="button"
             className="btn-icon"
             onClick={onRefresh}
-            title="Refresh chain & stream state"
-            aria-label="Refresh chain & stream state"
+            title={copy.header.refreshTitle}
+            aria-label={copy.header.refreshTitle}
           >
             <RefreshCw size={15} className={loading ? "spin" : ""} />
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm mono"
+            style={{ minWidth: 40, padding: "0 8px", height: 32 }}
+            onClick={onToggleLocale}
+            title={copy.header.toggleLangTitle}
+            aria-label={copy.header.toggleLangTitle}
+          >
+            {locale.toUpperCase()}
           </button>
 
           <button
@@ -267,8 +269,8 @@ export function Header({
             type="button"
             className="btn-icon"
             onClick={onOpenConfig}
-            title="Configure RPC & Realm endpoints"
-            aria-label="Configure RPC & Realm endpoints"
+            title={copy.header.configTitle}
+            aria-label={copy.header.configTitle}
           >
             <Settings size={15} />
           </button>
@@ -285,8 +287,8 @@ export function Header({
                     isAdmin ? " · Admin" : isGuardian ? " · Guard" : ""
                   }`
                 : adenaInstalled
-                ? "Connect Adena"
-                : "Get Adena"}
+                ? copy.header.connectAdena
+                : copy.header.getAdena}
             </span>
           </button>
         </div>

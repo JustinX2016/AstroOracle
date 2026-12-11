@@ -13,6 +13,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { UI_COPY, type Locale } from "../lib/i18n";
 import type { ActiveTab, BoltHealth, NetworkConfig, OnChainState } from "../types/oracle";
 
 interface SidebarProps {
@@ -21,15 +22,15 @@ interface SidebarProps {
   activeNetwork: NetworkConfig;
   onChainState: OnChainState | null;
   boltHealth: BoltHealth | null;
+  locale: Locale;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
 
 interface SidebarSection {
-  label: string;
+  key: "platform" | "dataStreams" | "network";
   items: Array<{
-    id: ActiveTab;
-    label: string;
+    id: Exclude<ActiveTab, "product-detail">;
     icon: React.ReactNode;
     badge?: string;
     badgeTone?: "live" | "beta";
@@ -38,47 +39,44 @@ interface SidebarSection {
 
 const SECTIONS: SidebarSection[] = [
   {
-    label: "Platform",
+    key: "platform",
     items: [
-      { id: "home", label: "Overview", icon: <Compass size={16} /> },
-      { id: "products", label: "Products", icon: <Boxes size={16} /> },
-      { id: "roadmap", label: "Roadmap", icon: <Flag size={16} /> },
+      { id: "home", icon: <Compass size={16} /> },
+      { id: "products", icon: <Boxes size={16} /> },
+      { id: "roadmap", icon: <Flag size={16} /> },
     ],
   },
   {
-    label: "Data & Streams",
+    key: "dataStreams",
     items: [
-      { id: "feeds", label: "Markets", icon: <TrendingUp size={16} /> },
+      { id: "feeds", icon: <TrendingUp size={16} /> },
       {
         id: "bolt",
-        label: "Bolt Streams",
         icon: <Zap size={16} />,
         badge: "LIVE",
         badgeTone: "live",
       },
       {
         id: "por",
-        label: "Proof of Reserve",
         icon: <Lock size={16} />,
         badge: "LIVE",
         badgeTone: "live",
       },
-      { id: "pull", label: "Pull Vault", icon: <Calculator size={16} /> },
+      { id: "pull", icon: <Calculator size={16} /> },
     ],
   },
   {
-    label: "Network",
+    key: "network",
     items: [
-      { id: "signers", label: "Signers", icon: <Activity size={16} /> },
+      { id: "signers", icon: <Activity size={16} /> },
       {
         id: "become-signer",
-        label: "Become a Signer",
         icon: <UserPlus size={16} />,
         badge: "JOIN",
         badgeTone: "beta",
       },
-      { id: "governance", label: "Governance", icon: <Shield size={16} /> },
-      { id: "developers", label: "SDK & Docs", icon: <BookOpen size={16} /> },
+      { id: "governance", icon: <Shield size={16} /> },
+      { id: "developers", icon: <BookOpen size={16} /> },
     ],
   },
 ];
@@ -89,9 +87,11 @@ export function Sidebar({
   activeNetwork,
   onChainState,
   boltHealth,
+  locale,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const copy = UI_COPY[locale];
   const threshold = onChainState?.threshold ?? boltHealth?.threshold ?? 3;
   const signerCount = onChainState?.signer_count ?? boltHealth?.allowed_signers ?? 3;
   const activeCount =
@@ -154,7 +154,7 @@ export function Sidebar({
                 <span className="sidebar-brand-name">AstroOracle</span>
                 <span className="sidebar-gno-pill">GNO</span>
               </span>
-              <span className="sidebar-brand-sub">Gno.land Oracle Suite</span>
+              <span className="sidebar-brand-sub">{copy.brandSub}</span>
             </span>
           </button>
 
@@ -170,8 +170,8 @@ export function Sidebar({
 
         <nav className="sidebar-nav" aria-label="Main sections">
           {SECTIONS.map((section) => (
-            <div className="sidebar-section" key={section.label}>
-              <div className="sidebar-section-label">{section.label}</div>
+            <div className="sidebar-section" key={section.key}>
+              <div className="sidebar-section-label">{copy.sections[section.key]}</div>
               <div className="sidebar-section-list">
                 {section.items.map((item) => {
                   const active =
@@ -190,7 +190,7 @@ export function Sidebar({
                     >
                       <span className="sidebar-item-left">
                         <span className="sidebar-item-icon">{item.icon}</span>
-                        <span>{item.label}</span>
+                        <span>{copy.nav[item.id]}</span>
                       </span>
                       {item.badge && (
                         <span

@@ -295,3 +295,105 @@ export async function fetchAccountUgnotBalance(
   }
   return BigInt(match[1]);
 }
+
+export interface OnChainVerifyResult {
+  ok: boolean;
+  feedId?: string;
+  price?: number;
+  decimals?: number;
+  timestamp?: number;
+  blockHeight?: number;
+  roundId?: number;
+  signerCount?: number;
+  error?: string;
+  latencyMs: number;
+  raw: string;
+}
+
+export function parseVerifyPricePackedOutput(
+  raw: string,
+  latencyMs: number
+): OnChainVerifyResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Empty vm/qeval response", latencyMs, raw };
+  }
+  const lines = trimmed.split(/\r?\n/);
+  const dataLine = lines[0] ?? "";
+  const errLine = lines.slice(1).join("\n").trim();
+
+  const errStrMatch = errLine.match(/\("((?:\\.|[^"\\])*)"\s+string\)/);
+  if (errStrMatch) {
+    let msg = errStrMatch[1];
+    try {
+      msg = JSON.parse(`"${errStrMatch[1]}"`) as string;
+    } catch {
+      // keep raw string
+    }
+    return { ok: false, error: msg, latencyMs, raw };
+  }
+
+  if (errLine === "(undefined)" || /^\(nil\b/.test(errLine)) {
+    const structMatch = dataLine.match(
+      /\(struct\{\("([^"]*)"\s+string\),\((\d+)\s+uint64\),\((\d+)\s+uint8\),\((-?\d+)\s+int64\),\((-?\d+)\s+int64\),\((\d+)\s+uint64\),\((-?\d+)\s+int\)\}/
+    );
+    if (structMatch) {
+      return {
+        ok: true,
+        feedId: structMatch[1],
+        price: Number(structMatch[2]),
+        decimals: Number(structMatch[3]),
+        timestamp: Number(structMatch[4]),
+        blockHeight: Number(structMatch[5]),
+        roundId: Number(structMatch[6]),
+        signerCount: Number(structMatch[7]),
+        latencyMs,
+        raw,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    error: errLine || "Unexpected vm/qeval tuple response",
+    latencyMs,
+    raw,
+  };
+}
+
+export async function verifyPricePackedOnChain(
+  net: NetworkConfig,
+  feedID: string,
+  packedObs: string
+): Promise<OnChainVerifyResult> {
+  const cleanFeed = feedID.trim();
+  const cleanPacked = packedObs.trim();
+  if (!/^[A-Za-z0-9/_-]{1,64}$/.test(cleanFeed)) {
+    return { ok: false, error: "Invalid feedID format", latencyMs: 0, raw: "" };
+  }
+  if (!cleanPacked || !/^[0-9a-fA-F,;]+$/.test(cleanPacked)) {
+    return {
+      ok: false,
+      error: "Invalid packed observations format (expected hex/integer comma-semicolon tuple)",
+      latencyMs: 0,
+      raw: "",
+    };
+  }
+  const started = performance.now();
+  try {
+    const raw = await abciQuery(
+      net,
+      "vm/qeval",
+      `${net.oracleRealm}.VerifyPricePacked("${cleanFeed}", "${cleanPacked}")`
+    );
+    const latencyMs = Math.max(1, Math.round(performance.now() - started));
+    return parseVerifyPricePackedOutput(raw, latencyMs);
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      raw: "",
+    };
+  }
+}

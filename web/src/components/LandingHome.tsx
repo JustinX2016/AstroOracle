@@ -24,6 +24,7 @@ import { ASTRO_PRODUCTS, DEFI_USE_CASES } from "../data/products";
 import { COMPACT_ROADMAP } from "../data/roadmap";
 import { CORE_DEVELOPERS, FOUNDER_PROFILE } from "../data/team";
 import { copyToClipboard, formatFixed } from "../lib/format";
+import { UI_COPY, type Locale } from "../lib/i18n";
 import { TokenAvatar } from "./TokenAvatar";
 import { HybridArchitectureDiagram } from "./HybridArchitectureDiagram";
 import { MofNEd25519Explainer } from "./MofNEd25519Explainer";
@@ -51,6 +52,7 @@ interface LandingHomeProps {
   onChainState: OnChainState | null;
   aggHealth?: AggregatorHealth | null;
   bundles?: AggregatorBundle[];
+  locale?: Locale;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenProductDetail: (productId: string) => void;
   onSelectFeedAndOpen: (feedId: string) => void;
@@ -71,6 +73,7 @@ export function LandingHome({
   onChainState,
   aggHealth,
   bundles,
+  locale = "en",
   onNavigateTab,
   onOpenProductDetail,
   onSelectFeedAndOpen,
@@ -78,6 +81,7 @@ export function LandingHome({
 }: LandingHomeProps) {
   const [activeUseCaseId, setActiveUseCaseId] = useState<(typeof DEFI_USE_CASES)[number]["id"]>("lending");
 
+  const heroCopy = UI_COPY[locale].hero;
   const feeds = onChainState?.feeds ?? [];
   const latestBlock = chainStatus?.latestBlockHeight ?? onChainState?.block_height ?? 0;
   const activeUseCase =
@@ -96,7 +100,7 @@ export function LandingHome({
               onClick={() => onNavigateTab("feeds")}
             >
               <span className={chainStatus || onChainState ? "live-dot" : "live-dot-off"} />
-              <span>Live on {network.chainId}</span>
+              <span>{heroCopy.liveOn} {network.chainId}</span>
               {latestBlock > 0 && (
                 <>
                   <span className="muted">·</span>
@@ -118,34 +122,29 @@ export function LandingHome({
                 onClick={() => onNavigateTab("pull")}
               >
                 <span className="live-dot" />
-                Pull-API Live{pullLiveCount > 0 ? ` · ${pullLiveCount} feeds` : ""}
+                {heroCopy.pullLive}{pullLiveCount > 0 ? ` · ${pullLiveCount} feeds` : ""}
               </button>
             )}
           </div>
 
           <h1 className="landing-h1">
-            <GradientText>Modular Pull &amp; Push Oracle</GradientText>
+            <GradientText>{heroCopy.titleGradient}</GradientText>
             <br />
-            Standard for Gno.land Finance
+            {heroCopy.titleRest}
           </h1>
 
-          <p className="landing-lead">
-            Institutional market data, OEV capital efficiency, and verifiable compute built natively
-            for GnoVM — combining <strong>8 multi-CEX venues</strong>, native{" "}
-            <strong>Ed25519</strong> verification, bounded <strong>RingBuffer</strong> deposits, and{" "}
-            <strong>GnoSwap CLMM TWAP</strong> protection.
-          </p>
+          <p className="landing-lead">{heroCopy.lead}</p>
 
           <div className="hero-cta-row">
             <RippleButton variant="primary" onClick={() => onNavigateTab("products")}>
               <Boxes size={15} />
-              Explore Product Suite
+              {heroCopy.ctaProducts}
               <ArrowRight size={14} />
             </RippleButton>
 
             <RippleButton variant="secondary" onClick={() => onNavigateTab("feeds")}>
               <Activity size={15} color="var(--cyan)" />
-              Explore Live Markets
+              {heroCopy.ctaFeeds}
             </RippleButton>
 
             <button
@@ -153,7 +152,7 @@ export function LandingHome({
               className="btn"
               onClick={() => onNavigateTab("pull")}
             >
-              <Zap size={14} color="var(--amber)" /> Pull Vault
+              <Zap size={14} color="var(--amber)" /> {heroCopy.ctaPull}
             </button>
 
             <button
@@ -161,7 +160,7 @@ export function LandingHome({
               className="btn"
               onClick={() => onNavigateTab("developers")}
             >
-              <Code2 size={14} /> SDK &amp; Contracts
+              <Code2 size={14} /> {heroCopy.ctaDocs}
             </button>
           </div>
 
