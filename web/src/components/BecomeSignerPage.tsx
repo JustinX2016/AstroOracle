@@ -106,7 +106,7 @@ export function BecomeSignerPage({
       return;
     }
     if (alreadyActiveSigner) {
-      onNotify("error", "Already Registered", "This public key is already active in r/astrooracle/oracle.");
+      onNotify("error", "Already Registered", "This public key is already active in r/astrooracle/oracle_v2.");
       return;
     }
     if (!moniker.trim() || !infraSpec.trim()) {
@@ -226,7 +226,7 @@ export function BecomeSignerPage({
                 }}
               >
                 {alreadyActiveSigner
-                  ? "Key is already active in r/astrooracle/oracle."
+                  ? "Key is already active in r/astrooracle/oracle_v2."
                   : isValidKey
                   ? "Valid 32-byte Ed25519 hex public key."
                   : `Expected 64 hex characters (currently ${normalizedKey.length}).`}

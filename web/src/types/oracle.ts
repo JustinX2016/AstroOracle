@@ -245,6 +245,8 @@ export interface PoRProofBundle {
   asset_type: "LST" | "BRIDGED" | "STABLECOIN" | "RWA";
   decimals: number;
   auditor_note?: string;
+  simulated?: boolean;
+  data_source?: string;
   reserves_scaled: number;
   liabilities_scaled: number;
   nav_scaled: number;
@@ -292,6 +294,9 @@ export interface PoRRealmState {
 export interface PoRHealth {
   status: string;
   mode: string;
+  simulated?: boolean;
+  data_source?: string;
+  isolated_demo_keys?: boolean;
   chain_id: string;
   realm_path: string;
   por_realm: string;

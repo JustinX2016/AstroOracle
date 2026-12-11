@@ -97,7 +97,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
     },
     gnovm: {
       title: "On-Chain GnoVM Deterministic Verifier Core",
-      primitive: "r/oracle · r/bolt · r/por · p/ringbuf · p/gnoswap_twap",
+      primitive: "r/oracle_v2 · r/bolt_v2 · r/por · p/ringbuf_v2 · p/gnoswap_twap",
       description:
         "Validates native stdlib crypto/ed25519 signatures, monotonic timestamps, GnoSwap v3 CLMM U128 TWAP sanity, and RingBuffer bounded deposits.",
       ctaLabel: "Governance & Guards",
@@ -271,7 +271,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
               <span className="arch-mini-chip mono">0 Idle Push Gas</span>
             </div>
             <div className="arch-node-meta mono">
-              UpdatePricePacked · SettlePerpOrderWithBolt
+              UpdatePricePacked · VerifyAndUpdateIfNewer · SettleOrder
             </div>
           </button>
 
@@ -363,7 +363,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
               <span className="arch-mini-chip mono">CLMM TWAP</span>
               <span className="arch-mini-chip mono">RingBuffer</span>
             </div>
-            <div className="arch-node-meta mono">r/oracle · r/bolt · r/por</div>
+            <div className="arch-node-meta mono">r/oracle_v2 · r/bolt_v2 · r/por</div>
           </button>
 
           <div className="arch-vertical-link" aria-hidden="true">

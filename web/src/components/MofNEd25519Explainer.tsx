@@ -172,7 +172,7 @@ export function MofNEd25519Explainer({
             </strong>
           </div>
           <p className="small muted" style={{ margin: "0 0 10px" }}>
-            Instead of trusting 1 oracle server, <code className="mono">r/astrooracle/oracle</code>{" "}
+            Instead of trusting 1 oracle server, <code className="mono">r/astrooracle/oracle_v2</code>{" "}
             authorizes <strong>N = {safeN}</strong> independent signers and commits prices only when
             at least <strong>M = {safeM}</strong> distinct signers agree.
           </p>

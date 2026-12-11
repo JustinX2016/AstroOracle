@@ -118,7 +118,7 @@ export const PRODUCT_RICH_CONTENT: Record<string, ProductRichContent> = {
         description:
           "Verify a client-supplied M-of-N Ed25519 packed bundle and evaluate borrower collateral health inside the exact same execution frame.",
         prerequisites: [
-          "Import r/.../astrooracle/oracle and p/astrooracle/types",
+          "Import r/.../astrooracle/oracle_v2 and p/.../astrooracle/types_v2",
           "Allowlist active feedID (e.g. GNOT/USD or BTC/USD)",
           "Pass packedObs from /api/pull/v1/prices/<feed>",
         ],
@@ -126,7 +126,7 @@ export const PRODUCT_RICH_CONTENT: Record<string, ProductRichContent> = {
 
 import (
     "${ctx.oracleRealm.replace(/^gno\.land\//, "gno.land/")}"
-    "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types"
+    "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types_v2"
 )
 
 func BorrowWithPull(
@@ -139,21 +139,21 @@ func BorrowWithPull(
 ) uint64 {
     // 1. Verify M-of-N Ed25519 signatures if caller attached fresh payload
     if packedObs != "" {
-        oracle.UpdatePricePacked(cross, feedID, packedObs)
+        oracle_v2.UpdatePricePacked(cross, feedID, packedObs)
     }
 
     // 2. Enforce strict age & pause checks (fail closed if > 120s old or paused)
-    pd, err := oracle.GetPriceStrict(feedID, 120)
+    pd, err := oracle_v2.GetPriceStrict(feedID, 120)
     if err != nil {
         panic("oracle unavailable: " + err.Error())
     }
 
     // 3. Deterministic 128-bit collateral valuation (zero floats)
-    colValueUsd, ok := types.MulDiv64(collateralAmt, pd.Price, pow10(collateralDecimals))
+    colValueUsd, ok := types_v2.MulDiv64(collateralAmt, pd.Price, pow10(collateralDecimals))
     if !ok || colValueUsd == 0 {
         panic("invalid collateral valuation")
     }
-    ltvBps, ok := types.MulDiv64(debtUsdScaled, types.MaxBps, colValueUsd)
+    ltvBps, ok := types_v2.MulDiv64(debtUsdScaled, types_v2.MaxBps, colValueUsd)
     if !ok || ltvBps > 7500 {
         panic("exceeds 75.00% max LTV")
     }
@@ -301,7 +301,7 @@ EVENTS:     [{"type":"PriceUpdated","attrs":[{"key":"feed_id","value":"GNOT/USD"
         description:
           "Read canonical pushed spot prices and bounded RingBuffer TWAP averages inside any Gno smart contract without changing function signatures.",
         prerequisites: [
-          "Import r/.../astrooracle/oracle",
+          "Import r/.../astrooracle/oracle_v2",
           "Choose maxAgeSec aligned with feed heartbeat (e.g. 900s)",
         ],
         buildCode: (ctx) => `package treasury
@@ -313,12 +313,12 @@ import (
 // RenderUSDValue computes canonical USD value using 24/7 Astro Push state
 func RenderUSDValue(gnotAmountUgnot uint64) uint64 {
     // Reverts cleanly if global/feed pause is active or update older than 900s
-    pd, err := oracle.GetPriceStrict("GNOT/USD", 900)
+    pd, err := oracle_v2.GetPriceStrict("GNOT/USD", 900)
     if err != nil {
         panic("push feed stale or paused: " + err.Error())
     }
     // Also query 30-minute historical RingBuffer TWAP for smoothed NAV
-    twap, err := oracle.GetTWAP("GNOT/USD", 1800)
+    twap, err := oracle_v2.GetTWAP("GNOT/USD", 1800)
     if err == nil && twap > 0 {
         return (gnotAmountUgnot * twap) / 1000000
     }
@@ -521,12 +521,12 @@ func ValidateTickAgainstSpot(avgTick int32, cexMedianScaled uint64) bool {
         challenge:
           "Traders monitoring pending oracle streams can back-run upcoming price ticks and extract risk-free toxic arbitrage from LP pools.",
         solution:
-          "Astro Bolt enforces 2-phase execution: CommitPerpOrder locks intent at Block N, then SettlePerpOrderWithBolt settles at Block >= N+1 with causal timestamp proof.",
+          "Astro Bolt v2 enforces 2-phase execution: CommitOrder locks directional acceptablePrice at Block N, then SettleOrder settles at Block >= N+1 with strict causal timestamp proof.",
         benefitMetric: "Zero Toxic Oracle Arbitrage",
         flowSteps: [
-          "Trader inspects /api/bolt/v1/stream and submits CommitPerpOrder at Block N.",
-          "Contract locks feed, side, leverage, refPrice, and maxSlippageBps.",
-          "At Block >= N+1, keeper settles using a newer signed tick (tick.ts >= commit_time).",
+          "Trader inspects /api/bolt/v1/stream and submits CommitOrder at Block N.",
+          "Contract locks feed, side, leverage, and directional acceptablePrice.",
+          "At Block >= N+1, keeper settles using a newer signed tick (tick.ts > commit_time).",
         ],
         ctaTab: "bolt",
         ctaLabel: "Open Bolt Trading Terminal",
@@ -586,25 +586,24 @@ import (
     "${ctx.boltRealm.replace(/^gno\.land\//, "gno.land/")}"
 )
 
-// Step 1 (Block N): Lock trader commitment before future price is revealed
-func OpenPerpIntent(cur realm, refPrice uint64) uint64 {
-    return bolt.CommitPerpOrder(
+// Step 1 (Block N): Lock trader directional limit before future price is revealed
+func OpenPerpIntent(cur realm, maxAcceptablePrice uint64) uint64 {
+    return bolt_v2.CommitOrder(
         cross,
         "BTC/USD",
         "LONG",
-        100000000000, // $1,000 collateral (1e8)
-        100000,       // 10x leverage (10000 = 1x)
-        refPrice,
-        150,          // 1.50% max slippage guard
+        100000000000,      // $1,000 collateral (1e8)
+        100000,            // 10x leverage (10000 = 1x)
+        maxAcceptablePrice, // LONG: fill <= limit; SHORT: fill >= limit
     )
 }
 
-// Step 2 (Block >= N+1): Settle with signed Bolt stream tick
-func SettlePerpIntent(cur realm, orderID, streamSeq uint64, packedObs string) (uint64, uint64) {
-    return bolt.SettlePerpOrderWithBolt(cross, orderID, streamSeq, packedObs)
+// Step 2 (Block >= N+1): Settle concurrently-safely with post-commit signed Bolt tick
+func SettlePerpIntent(cur realm, orderID uint64, packedObs string) (uint64, uint64) {
+    return bolt_v2.SettleOrder(cross, orderID, packedObs)
 }`,
-        expectedOutput: `// Live Onyx Verification (Height #1,703,524):
-// BoltOrderSettled(order_id="1", feed_id="BTC/USD", fill_price="4691820000000", stream_seq="42")`,
+        expectedOutput: `// Live Onyx bolt_v2 Verification (Height #1,772,690+):
+// BoltOrderSettled(order_id="1", feed_id="BTC/USD", fill_price="4673791000000")`,
       },
       {
         id: "bolt-ts",
@@ -628,8 +627,7 @@ const stream = astro.subscribeBoltStream(["BTC/USD", "ETH/USD", "GNOT/USD"], (ti
   console.log(
     \`[\${tick.feed_id}] seq=\${tick.stream_seq} mark=$\${(tick.mark_price / 1e8).toFixed(4)} bid=$\${(tick.bid_price / 1e8).toFixed(4)}\`
   );
-  // Ready for bolt.SettlePerpOrderWithBolt:
-  // tick.packed_observations
+  // Ready for bolt_v2.SettleOrder(cross, orderID, tick.packed_observations)
 });
 
 // Close stream cleanly on unmount:
@@ -644,25 +642,23 @@ const stream = astro.subscribeBoltStream(["BTC/USD", "ETH/USD", "GNOT/USD"], (ti
         title: "Poll Bolt Ticks & Execute Phase-2 Settle via gnokey",
         description:
           "Test SSE/HTTP tick snapshots from /api/bolt/v1/ticks and settle a committed perp order from the command line.",
-        prerequisites: ["Existing COMMITTED orderID from CommitPerpOrder"],
-        buildCode: (ctx) => `# 1. Fetch latest signed Bolt tick for BTC/USD
-TICK_JSON=$(curl -s "${originHint(ctx.boltUrl)}/v1/ticks?feeds=BTC/USD")
-SEQ=$(echo "$TICK_JSON" | jq -r '.ticks[0].stream_seq')
-PACKED=$(echo "$TICK_JSON" | jq -r '.ticks[0].packed_observations')
+        prerequisites: ["Existing COMMITTED orderID and commit_time from CommitOrder"],
+        buildCode: (ctx) => `# 1. Fetch earliest causal Bolt tick strictly after commit_time
+TICK_JSON=$(curl -s "${originHint(ctx.boltUrl)}/v1/ticks/at?feed=BTC/USD&after_ts=$COMMIT_TS")
+PACKED=$(echo "$TICK_JSON" | jq -r '.packed_observations')
 
 # 2. Settle committed Order #1 at Block >= commit_height + 1
 gnokey maketx call \\
   -pkgpath "${ctx.boltRealm}" \\
-  -func "SettlePerpOrderWithBolt" \\
+  -func "SettleOrder" \\
   -args "1" \\
-  -args "$SEQ" \\
   -args "$PACKED" \\
   -gas-fee 1000000ugnot \\
   -gas-wanted 60000000 \\
   -chainid "${ctx.chainId}" \\
   -remote "${ctx.rpcUrl}" \\
   <your-key-name>`,
-        expectedOutput: `OK! Settled Bolt Order #1 | stream_seq=$SEQ | 32.18M gas`,
+        expectedOutput: `OK! Settled Bolt Order #1 | causal tick > commit_time`,
       },
     ],
   },
@@ -1035,7 +1031,7 @@ func ExecuteWithOEVBid(
     lenderRebateTreasury address,
 ) {
     // 1. Verify exclusive 1-block searcher bid + fresh M-of-N price bundle
-    oracle.UpdatePricePacked(cross, feedID, packedObs)
+    oracle_v2.UpdatePricePacked(cross, feedID, packedObs)
 
     // 2. Execute borrower liquidation using verified oracle price
     liquidateBorrower(borrower)

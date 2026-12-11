@@ -91,6 +91,13 @@ export function ProofOfReserveView({
   const selectedOffchainProof =
     proofs.find((p) => p.reserve_id === simReserveId) ?? proofs[0] ?? null;
 
+  const isSimulated =
+    porHealth?.simulated === true || proofs.some((p) => p.simulated === true);
+  const dataSourceLabel =
+    porHealth?.data_source ||
+    proofs.find((p) => p.data_source)?.data_source ||
+    "synthetic-demo-preset";
+
   const decimals = selectedChainReserve?.decimals ?? selectedOffchainProof?.decimals ?? 6;
   const reservesRaw =
     (selectedChainReserve?.has_attestation ? selectedChainReserve.reserves_scaled : 0) ||
@@ -160,6 +167,11 @@ export function ProofOfReserveView({
         <div>
           <div className="hero-eyebrow">
             <ShieldCheck size={12} /> Phase G · Live on Onyx ({network.chainId})
+            {isSimulated && (
+              <span className="badge badge-warn" style={{ marginLeft: 8 }}>
+                Simulated Demo
+              </span>
+            )}
           </div>
           <h1 className="hero-title">Astro Proof of Reserve (PoR)</h1>
           <div className="hero-sub">
@@ -176,6 +188,28 @@ export function ProofOfReserveView({
           <RefreshCw size={13} className={loadingProofs ? "spin" : ""} /> Refresh Attestations
         </button>
       </div>
+
+      {isSimulated && (
+        <div
+          className="alert-banner"
+          style={{
+            borderColor: "rgba(245, 158, 11, 0.45)",
+            background: "rgba(245, 158, 11, 0.08)",
+          }}
+        >
+          <div className="row-gap" style={{ gap: 10 }}>
+            <AlertTriangle size={16} color="var(--amber)" />
+            <span className="small">
+              <strong>Simulated Demo Data:</strong> Off-chain PoR attestations currently come from{" "}
+              <code className="mono">{dataSourceLabel}</code>
+              {porHealth?.isolated_demo_keys === false
+                ? " using shared testnet signing keys (ASTRO_POR_SIGNER_SEEDS_HEX is not isolated yet)"
+                : ""}
+              . Do not treat these metrics as audited live custody balances.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="kpi-grid">

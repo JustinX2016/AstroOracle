@@ -72,7 +72,7 @@ export function ConfigModal({ network, onSave, onReset, onClose }: ConfigModalPr
             className="input mono"
             value={form.boltRealm || ""}
             onChange={(e) => setForm({ ...form, boltRealm: e.target.value.trim() })}
-            placeholder="gno.land/r/.../astrooracle/bolt"
+            placeholder="gno.land/r/.../astrooracle/bolt_v2"
           />
         </div>
 

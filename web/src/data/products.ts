@@ -228,39 +228,39 @@ oracle.ConfigureFeedTWAP(
     statusLabel: "LIVE ON ONYX",
     architectureTag: "Low-Latency Streaming Perps",
     summary:
-      "Production low-latency stream gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with r/astrooracle/bolt 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
+      "Production low-latency stream gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with r/astrooracle/bolt_v2 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
     overview:
       "Perpetual futures and options protocols cannot afford toxic orderflow sniping between price emission and block confirmation. Astro Bolt separates trader commitment (Block N) from cryptographically signed tick settlement (Block >= N+1) with strict timestamp causality.",
-    metrics: ["Live SSE + WS Streams", "2-Phase Commit -> Reveal", "Monotonic stream_seq Guard"],
+    metrics: ["Live SSE + WS Streams", "2-Phase Commit -> Reveal", "Directional Slippage & Cancel Lock"],
     specs: [
       { label: "Stream Transport", value: "Go RFC 6455 WS & Vercel SSE" },
       { label: "Spread Quotes", value: "Mark + Bid/Ask (+/- 2 bps)" },
-      { label: "Live Onyx TX #1", value: "Height 1,703,524 · Fill $46,918.20" },
-      { label: "Security Window", value: "Min 1 block delay / 180s expiry" },
+      { label: "Live Onyx v2", value: "Height 1,772,690 · Parallel-Safe SettleOrder" },
+      { label: "Security Window", value: "Min 1 block delay / 180s locked window" },
     ],
     howItWorks: [
-      "Astro Bolt streams signed composite Mark/Bid/Ask ticks with monotonic stream_seq counters.",
-      "Trader submits CommitPerpOrder(feedID, side, sizeUSD, leverageBps, refPrice, maxSlippageBps) at Block N.",
-      "Keeper or trader reveals a fresh tick at Block >= N+1 proving tick.timestamp >= order.commit_time to settle fill & notional.",
+      "Astro Bolt streams signed composite Mark/Bid/Ask ticks with directional slippage limits and /v1/ticks/at lookup.",
+      "Trader submits CommitOrder(feedID, side, sizeUSD, leverageBps, acceptablePrice) at Block N.",
+      "Keeper or trader calls SettleOrder(orderID, packedObs) at Block >= N+1 proving tick.timestamp > order.commit_time via VerifyAndUpdateIfNewer.",
     ],
     securityGuarantees: [
-      "Strict timestamp causality blocks traders from cherry-picking historical ticks known prior to commit.",
-      "Bounded 32-order ring history prevents storage exhaustion under heavy perp volume.",
-      "CancelExpiredOrder lets traders unlock expired commitments cleanly after 180s.",
+      "Strict timestamp causality (tick.timestamp > commit_time) and parallel same-block VerifyAndUpdateIfNewer settlement.",
+      "Directional slippage (LONG fill <= acceptablePrice, SHORT fill >= acceptablePrice) and 180s cancel lock block free-option exploits.",
+      "Active settled/cancelled orders are deleted on-chain to reclaim storage deposit, keeping a bounded 32-order ring history.",
     ],
     gnoPrimitive: "r/astrooracle/bolt_v2 (CommitOrder + SettleOrder)",
     contractPath: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     deployHeight: "1,772,690",
     targetUseCases: ["Perpetual Futures (AstroDex)", "On-Chain Options", "Sub-Second Liquidations"],
     architectureSpec:
-      "Streams Ed25519 M-of-N signed ticks with mark/bid/ask bands over RFC 6455 WebSocket & SSE (/api/bolt/v1/stream) and settles AstroDex orders via CommitPerpOrder (block N) -> SettlePerpOrderWithBolt (block N+1) with strict timestamp causality.",
+      "Streams Ed25519 M-of-N signed ticks with mark/bid/ask bands over RFC 6455 WebSocket & SSE (/api/bolt/v1/stream) and settles AstroDex orders via CommitOrder (block N) -> SettleOrder (block N+1) with strict tick.timestamp > commit_time causality.",
     actionTab: "bolt",
     actionLabel: "Open Bolt Streams",
-    codeSnippet: `// Phase 1: Trader commits perp order intent at Block N
-orderID := bolt.CommitPerpOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, refPrice, 150)
+    codeSnippet: `// Phase 1: Trader commits directional limit intent at Block N
+orderID := bolt_v2.CommitOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, maxAcceptablePrice)
 
 // Phase 2: Settle atomically at Block >= N+1 with causal Bolt tick
-fillPrice, notional := bolt.SettlePerpOrderWithBolt(cross, orderID, tickSeq, packedObs)`,
+fillPrice, notional := bolt_v2.SettleOrder(cross, orderID, packedObs)`,
     tsSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
 const astro = AstroOracleClient.forOnyx();
@@ -541,7 +541,7 @@ export const DELIVERY_MODELS: DeliveryModelSpotlight[] = [
     steps: [
       "Client or @astrooracle/sdk fetches fresh 3-of-3 Ed25519 packed_observations from /api/pull/v1/prices.",
       "Caller attaches packed_observations directly into vault/DEX MsgCall arguments.",
-      "r/astrooracle/oracle.UpdatePricePacked verifies signatures, spread, and TWAP atomically before GetPriceStrict.",
+      "r/astrooracle/oracle_v2.UpdatePricePacked verifies signatures, spread, and TWAP atomically before GetPriceStrict.",
     ],
     snippet: `const oracle = AstroOracleClient.forOnyx();
 const bundle = await oracle.fetchPullBundle("GNOT/USD", { maxAgeSec: 60 });
@@ -572,11 +572,11 @@ const { txHash } = await oracle.executeWithPullViaAdena({
       "Preallocated RingBuffer overwrites oldest round in-place, locking storage deposit growth to 158 B.",
     ],
     snippet: `// Standard Gno consumer contract reads pre-pushed RingBuffer price
-pd, err := oracle.GetPriceStrict("BTC/USD", 300)
+pd, err := oracle_v2.GetPriceStrict("BTC/USD", 300)
 if err != nil {
     panic(err) // reverts automatically if globalPaused or stale
 }
-collateralUsd := types.MulDiv64(collateralAmt, pd.Price, 100000000)`,
+collateralUsd := types_v2.MulDiv64(collateralAmt, pd.Price, 100000000)`,
     targetTab: "feeds",
     ctaLabel: "Explore Live Markets",
   },
@@ -590,15 +590,15 @@ collateralUsd := types.MulDiv64(collateralAmt, pd.Price, 100000000)`,
     storageProfile: "Bounded 32-order ring ledger",
     bestFor: "Perpetual futures (AstroDex), leveraged trading, and binary options",
     steps: [
-      "Edge gateway (/api/bolt SSE or Go RFC 6455 WS) streams M-of-N signed composite ticks with mark/bid/ask and monotonic stream_seq.",
-      "Traders call r/astrooracle/bolt.CommitPerpOrder at block N, locking pair, side, collateral, and reference price prior to reveal.",
-      "Keeper or trader settles at block N+1 via SettlePerpOrderWithBolt, proving tick timestamp >= commit_time to block toxic arbitrage.",
+      "Edge gateway (/api/bolt SSE or Go RFC 6455 WS) streams M-of-N signed composite ticks with mark/bid/ask and /v1/ticks/at causality lookup.",
+      "Traders call r/astrooracle/bolt_v2.CommitOrder at block N, locking pair, side, size, leverage, and directional limit price.",
+      "Keeper or trader settles at block N+1 via SettleOrder(orderID, packedObs), verifying tick.timestamp > commit_time via VerifyAndUpdateIfNewer.",
     ],
-    snippet: `// Live Astro Bolt Commit-Reveal Settlement on Onyx
-// 1. Trader commits perp intent at block N
-bolt.CommitPerpOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, 4692667000000, 150)
-// 2. Keeper / trader supplies fresh Bolt tick at block >= N+1
-bolt.SettlePerpOrderWithBolt(cross, orderID, tick.stream_seq, tick.packed_observations)`,
+    snippet: `// Live Astro Bolt v2 Commit-Reveal Settlement on Onyx
+// 1. Trader commits perp intent at block N with directional limit price
+bolt_v2.CommitOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, maxAcceptablePrice)
+// 2. Keeper / trader supplies fresh Bolt tick at block >= N+1 (tick.timestamp > commit_time)
+bolt_v2.SettleOrder(cross, orderID, tick.packed_observations)`,
     targetTab: "bolt",
     ctaLabel: "Open Bolt Streams",
   },
@@ -641,9 +641,9 @@ export const DEFI_USE_CASES: DeFiUseCase[] = [
     codeTitle: "demo_vault.EvaluatePositionWithPull (Live on Onyx)",
     code: `// Verify M-of-N Pull signatures + evaluate 75% Max LTV atomically
 if packedObs != "" {
-    oracle.UpdatePricePacked(cross, feedID, packedObs)
+    oracle_v2.UpdatePricePacked(cross, feedID, packedObs)
 }
-pd, err := oracle.GetPriceStrict(feedID, maxAgeSec)
+pd, err := oracle_v2.GetPriceStrict(feedID, maxAgeSec)
 if err != nil {
     panic(err)
 }
@@ -663,10 +663,10 @@ ltvBps := computeLtvBps(collateralAmt, collateralDecimals, pd.Price, debtUsd)`,
       { label: "Spread Cap", value: "<= 300 bps" },
     ],
     codeTitle: "Astro Bolt Commit-Reveal + CLMM TWAP Guard",
-    code: `// Block oracle front-running with 2-phase CommitPerpOrder -> SettlePerpOrderWithBolt
-orderID := bolt.CommitPerpOrder(cross, "BTC/USD", "LONG", sizeUsd, 100000, refPrice, 150)
-// Next block: settles atomically via oracle.UpdatePricePacked causal check
-fillPrice, notional := bolt.SettlePerpOrderWithBolt(cross, orderID, tickSeq, packedObs)`,
+    code: `// Block oracle front-running with 2-phase CommitOrder -> SettleOrder (bolt_v2)
+orderID := bolt_v2.CommitOrder(cross, "BTC/USD", "LONG", sizeUsd, 100000, maxAcceptablePrice)
+// Next block: settles atomically via oracle_v2.VerifyAndUpdateIfNewer causal check
+fillPrice, notional := bolt_v2.SettleOrder(cross, orderID, packedObs)`,
     ctaTab: "bolt",
     ctaLabel: "Open Bolt Perp Streams",
   },

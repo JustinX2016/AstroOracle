@@ -51,6 +51,8 @@ export function PullVaultPlayground({
   const estHealthy = estValUSD > 0 && estLtvBps <= maxLtv;
 
   const packedObs = includePullPayload && selectedBundle ? selectedBundle.packed_observations : "";
+  const isVaultV1Mismatch =
+    !network.vaultRealm.endsWith("_v2") && network.oracleRealm.endsWith("_v2");
 
   const cliCommand = buildGnokeyCallCommand({
     remote: network.rpcUrl,
@@ -82,6 +84,29 @@ export function PullVaultPlayground({
           </div>
         </div>
       </div>
+
+      {isVaultV1Mismatch && (
+        <div
+          className="alert-banner"
+          style={{
+            borderColor: "rgba(245, 158, 11, 0.45)",
+            background: "rgba(245, 158, 11, 0.08)",
+            marginBottom: 16,
+          }}
+        >
+          <div className="row-gap" style={{ gap: 10 }}>
+            <ShieldAlert size={16} color="var(--amber)" />
+            <span className="small">
+              <strong>Realm Version Notice:</strong>{" "}
+              <code className="mono">{network.vaultRealm}</code> is bound to legacy{" "}
+              <code className="mono">oracle</code> (v1), while <code className="mono">/api/pull</code>{" "}
+              signs bundles for <code className="mono">oracle_v2</code>. Submitting an atomic Pull
+              bundle here will reject on <code className="mono">realmPath</code> mismatch until{" "}
+              <code className="mono">demo_vault_v2</code> is active.
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="grid-2">
         {/* Left: Position Simulator & Execute */}
