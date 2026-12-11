@@ -199,7 +199,7 @@ export function LandingHome({
           <div className="kpi-value">
             <CountingNumber number={8} /> <span className="small muted">exchanges</span>
           </div>
-          <div className="kpi-sub">4s Vercel edge cache + &lt;1s WS relayer</div>
+          <div className="kpi-sub">4s cached Pull-API + &lt;1s WS relayer</div>
         </SpotlightCard>
 
         <SpotlightCard className="kpi-card" delay={0.06} glowColor="rgba(99,102,241,0.16)">

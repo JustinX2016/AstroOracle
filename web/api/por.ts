@@ -258,7 +258,7 @@ export async function GET(request: Request): Promise<Response> {
       return jsonResponse(
         {
           status: "ok",
-          mode: "vercel-por-attestor",
+          mode: "astro-por-attestor",
           simulated: true,
           data_source: "synthetic-demo-preset",
           isolated_demo_keys: isolatedDemoKeys,

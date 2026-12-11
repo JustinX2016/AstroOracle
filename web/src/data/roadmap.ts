@@ -39,7 +39,7 @@ export const COMPACT_ROADMAP: CompactRoadmapMilestone[] = [
     status: "completed",
     badge: "LIVE ON ONYX",
     summary:
-      "Full suite deployed on Onyx (`onyx-1`), GitHub CI/CD, 24/7 Vercel Scheduled Push Relayer, `/api/pull` Edge API & institutional Web Terminal.",
+      "Full suite deployed on Onyx (`onyx-1`), GitHub CI/CD, 24/7 Automated Scheduled Push Relayer, `/api/pull` HTTP API & institutional Web Terminal.",
   },
   {
     phaseRange: "Phases F – G",
@@ -138,13 +138,13 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
     status: "completed",
     statusLabel: "LIVE ON ONYX",
     summary:
-      "Launched serverless Vercel Edge Pull-API (/api/pull), Scheduled 24/7 Heartbeat Relayer (/api/relayer), and live institutional dashboard.",
+      "Launched production Pull-API (/api/pull), Scheduled 24/7 Heartbeat Relayer (/api/relayer), and live institutional dashboard.",
     deliverables: [
       "Live /api/pull/v1/prices signing 5 Onyx pairs with 3-of-3 Ed25519 quorum",
       "Automated 15-minute cron relayer keeping baseline feeds fresh on Onyx",
       "Interactive Markets, Pull Vault Simulator & GnoRPC ABCI proxy",
     ],
-    onyxProof: "https://astro-oracle-six.vercel.app/api/pull/health",
+    onyxProof: "https://www.astroteam.site/api/pull/health",
     actionTab: "pull",
     actionLabel: "Try Pull Vault",
   },
@@ -156,11 +156,11 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
     status: "completed",
     statusLabel: "LIVE ON ONYX",
     summary:
-      "Shipped sub-second signed streaming gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with 2-phase Perp Commit -> Reveal settlement.",
+      "Shipped sub-second signed streaming gateway (Go RFC 6455 WS + /api/bolt SSE) paired with 2-phase Perp Commit -> Reveal settlement.",
     deliverables: [
       "r/astrooracle/bolt deployed at Height 1,703,492 with causal CommitPerpOrder -> SettlePerpOrderWithBolt",
       "Live verified Onyx settlement TX #1 (BTC/USD LONG $1,000 filled at $46,918.20)",
-      "Go astro-bolt WebSocket multiplexer & Vercel /api/bolt/v1/stream SSE relay",
+      "Go astro-bolt WebSocket multiplexer & /api/bolt/v1/stream SSE relay",
     ],
     onyxProof: "Bolt realm live @ Height 1,703,492 · Fill #1 @ 1,703,524",
     actionTab: "bolt",

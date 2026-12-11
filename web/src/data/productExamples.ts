@@ -43,12 +43,12 @@ export interface ProductRichContent {
 }
 
 function originHint(url: string): string {
-  if (!url) return "https://astro-oracle-six.vercel.app";
+  if (!url) return "https://www.astroteam.site";
   if (url.startsWith("http://") || url.startsWith("https://")) {
     return url.replace(/\/+$/, "");
   }
   const clean = url.startsWith("/") ? url : `/${url}`;
-  return `https://astro-oracle-six.vercel.app${clean.replace(/\/+$/, "")}`;
+  return `https://www.astroteam.site${clean.replace(/\/+$/, "")}`;
 }
 
 export const PRODUCT_RICH_CONTENT: Record<string, ProductRichContent> = {
@@ -245,7 +245,7 @@ EVENTS:     [{"type":"PriceUpdated","attrs":[{"key":"feed_id","value":"GNOT/USD"
         challenge:
           "Multi-sig treasuries and passive index realms need on-chain USD valuations during governance proposals without asking voters to attach external oracle payloads.",
         solution:
-          "Astro Push guarantees fresh canonical RingBuffer state 24/7 via Vercel Scheduled Cron + Go failover relayer so any realm can read GetPriceStrict() directly.",
+          "Astro Push guarantees fresh canonical RingBuffer state 24/7 via automated Scheduled Cron + Go failover relayer so any realm can read GetPriceStrict() directly.",
         benefitMetric: "158 B Fixed RingBuffer",
         flowSteps: [
           "Relayer compares 8-CEX median against on-chain timestamp and deviation.",
@@ -542,7 +542,7 @@ func ValidateTickAgainstSpot(avgTick int32, cexMedianScaled uint64) bool {
           "Monotonic stream_seq + composite Mark/Bid/Ask quotes deliver high-resolution M-of-N signed settlement ticks directly when options expire.",
         benefitMetric: "Bid / Ask ±2 bps Quote",
         flowSteps: [
-          "Protocol reads live Bid/Ask skew from Go RFC 6455 WS or Vercel SSE.",
+          "Protocol reads live Bid/Ask skew from Go RFC 6455 WS or /api/bolt SSE.",
           "At option expiry block, keeper submits signed Bolt tick matching expiry time.",
           "Settlement verifies strict timestamp causality & slippage guard.",
         ],
@@ -857,7 +857,7 @@ gnokey maketx call \\
           "/api/pull/metrics exports Prometheus gauges for round age, active signers, rejection counts, and live medians ready for Grafana.",
         benefitMetric: "Native Prometheus Format",
         flowSteps: [
-          "Scrape /api/pull/metrics every 15s from Prometheus or Vercel monitoring.",
+          "Scrape /api/pull/metrics every 15s from Prometheus or Grafana monitoring.",
           "Trigger Slack/PagerDuty alert if astrooracle_feed_signers < threshold.",
           "Correlate off-chain spread metrics with on-chain Onyx block heights.",
         ],

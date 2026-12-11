@@ -238,7 +238,7 @@ export async function GET(request: Request): Promise<Response> {
       return jsonResponse(
         {
           status: "ok",
-          mode: "vercel-bolt-stream",
+          mode: "astro-bolt-stream",
           interval_ms: STREAM_INTERVAL_MS,
           chain_id: cfg.chainId,
           realm_path: cfg.realmPath,

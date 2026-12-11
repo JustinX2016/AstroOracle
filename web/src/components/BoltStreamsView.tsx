@@ -173,7 +173,7 @@ export function BoltStreamsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boltBase]);
 
-  // Streaming transport effect (Vercel SSE or Custom Go RFC 6455 WS)
+  // Streaming transport effect (HTTP SSE or Custom Go RFC 6455 WS)
   useEffect(() => {
     if (paused) {
       setStreamStatus("paused");
@@ -499,7 +499,7 @@ export function BoltStreamsView({
   const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
 
 const astro = AstroOracleClient.forOnyx();
-// 1) Subscribe to live signed Bolt ticks (SSE on Vercel or Go RFC 6455 WS)
+// 1) Subscribe to live signed Bolt ticks (HTTP SSE or Go RFC 6455 WS)
 const stop = astro.subscribeBoltStream("BTC/USD", async (tick) => {
   console.log(\`[Bolt] Mark $\${(tick.mark_price / 1e8).toFixed(2)}\`);
 });
@@ -547,7 +547,7 @@ const settleMsg = astro.buildBoltV2SettleMessage({
                 className={`btn btn-sm ${transportMode === "sse" ? "btn-primary" : ""}`}
                 onClick={() => setTransportMode("sse")}
               >
-                <Zap size={13} /> Vercel SSE Live
+                <Zap size={13} /> HTTP SSE Live
               </button>
               <button
                 type="button"

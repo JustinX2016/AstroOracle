@@ -139,7 +139,7 @@ const { txHash } = await astro.executeWithPullViaAdena({
       { label: "Cadence", value: "Every 15m cron + threshold daemon" },
     ],
     howItWorks: [
-      "Vercel Scheduled Cron (/api/relayer) and standalone Go relayer compare live CEX medians with Onyx state.",
+      "Automated Scheduled Relayer (/api/relayer) and standalone Go relayer compare live CEX medians with Onyx state.",
       "Only feeds breaching heartbeatSec or maxDeviationBps are packed into UpdatePricesBatchPacked.",
       "Preallocated circular ringbuf overwrites the oldest round slot without allocating unbounded state.",
     ],
@@ -153,7 +153,7 @@ const { txHash } = await astro.executeWithPullViaAdena({
     deployHeight: "1,772,678",
     targetUseCases: ["Standard Price Queries", "Accounting & NAV", "Zero-Change Protocol Integrations"],
     architectureSpec:
-      "Preallocates fixed-capacity circular buffers (ringbuf) per feed so historical rounds overwrite oldest slots in-place (158 B steady delta across 5 feeds) alongside Vercel Scheduled 24/7 Onyx relayer execution and 0.365 GNOT auto-calibrated batch gas.",
+      "Preallocates fixed-capacity circular buffers (ringbuf) per feed so historical rounds overwrite oldest slots in-place (158 B steady delta across 5 feeds) alongside automated 24/7 Onyx relayer execution and 0.365 GNOT auto-calibrated batch gas.",
     actionTab: "feeds",
     actionLabel: "Inspect Live Feeds",
     codeSnippet: `// Read-only consumer query against bounded RingBuffer history
@@ -228,12 +228,12 @@ oracle.ConfigureFeedTWAP(
     statusLabel: "LIVE ON ONYX",
     architectureTag: "Low-Latency Streaming Perps",
     summary:
-      "Production low-latency stream gateway (Go RFC 6455 WS + Vercel /api/bolt SSE) paired with r/astrooracle/bolt_v2 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
+      "Production low-latency stream gateway (Go RFC 6455 WS + /api/bolt SSE) paired with r/astrooracle/bolt_v2 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
     overview:
       "Perpetual futures and options protocols cannot afford toxic orderflow sniping between price emission and block confirmation. Astro Bolt separates trader commitment (Block N) from cryptographically signed tick settlement (Block >= N+1) with strict timestamp causality.",
     metrics: ["Live SSE + WS Streams", "2-Phase Commit -> Reveal", "Directional Slippage & Cancel Lock"],
     specs: [
-      { label: "Stream Transport", value: "Go RFC 6455 WS & Vercel SSE" },
+      { label: "Stream Transport", value: "Go RFC 6455 WS & HTTP SSE" },
       { label: "Spread Quotes", value: "Mark + Bid/Ask (+/- 2 bps)" },
       { label: "Live Onyx v2", value: "Height 1,772,690 · Parallel-Safe SettleOrder" },
       { label: "Security Window", value: "Min 1 block delay / 180s locked window" },
@@ -351,7 +351,7 @@ console.log(\`Backing: \${(proof.backing_ratio_bps / 100).toFixed(2)}%\`);`,
     gnoPrimitive: "@astrooracle/sdk + offchain/pkg/{client,por,bolt} + /api/pull/metrics",
     targetUseCases: ["React / Vite DeFi Frontends", "Liquidation Bots", "Validator Monitoring"],
     architectureSpec:
-      "Ships AstroOracleClient.forOnyx() pointing directly to live Vercel APIs (/api/pull, /api/bolt, /api/por), automatic bundle staleness & quorum checks, and TM2 ABCI vm/qeval helpers.",
+      "Ships AstroOracleClient.forOnyx() pointing directly to live AstroOracle APIs (/api/pull, /api/bolt, /api/por), automatic bundle staleness & quorum checks, and TM2 ABCI vm/qeval helpers.",
     actionTab: "developers",
     actionLabel: "View SDK & Docs",
     codeSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
@@ -567,7 +567,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
     storageProfile: "158 B fixed delta via RingBuffer",
     bestFor: "Read-only DeFi consumers, UI dashboards, and GnoWeb rendering",
     steps: [
-      "Off-chain relayer & Vercel Schedules monitor 8 public CEX spots against on-chain timestamps and deviation bounds.",
+      "Off-chain relayer & scheduled heartbeat workers monitor 8 public CEX spots against on-chain timestamps and deviation bounds.",
       "When heartbeat or >= maxDeviationBps triggers, UpdatePricesBatchPacked updates all stale feeds in one transaction.",
       "Preallocated RingBuffer overwrites oldest round in-place, locking storage deposit growth to 158 B.",
     ],

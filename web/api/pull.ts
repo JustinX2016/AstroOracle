@@ -159,7 +159,7 @@ export async function GET(request: Request): Promise<Response> {
       return jsonResponse(
         {
           status: "ok",
-          mode: "vercel-serverless-pull",
+          mode: "astro-pull-api",
           chain_id: cfg.chainId,
           realm_path: cfg.realmPath,
           threshold: cfg.threshold,
