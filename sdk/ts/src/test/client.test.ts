@@ -4,6 +4,8 @@ import http from "node:http";
 import test from "node:test";
 import {
   AstroOracleClient,
+  ONYX_TESTNET_PRESET,
+  computeAcceptablePriceBigInt,
   deviationBpsBigInt,
   encodeSigningPayload,
   formatFixedBigInt,
@@ -12,7 +14,7 @@ import {
   scaleFixedBigInt,
   verifyPriceBundle,
 } from "../index.js";
-import type { AdenaProvider, PriceBundle, SignedObservation } from "../types.js";
+import type { AdenaProvider, BoltTickFrame, PriceBundle, SignedObservation } from "../types.js";
 
 function sampleBundle(override: Partial<PriceBundle> = {}): PriceBundle {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -478,4 +480,415 @@ test("verifyPriceBundle validates Ed25519 signatures and rejects tampering", asy
       }),
     /unauthorized/i
   );
+});
+
+test("ONYX_TESTNET_PRESET points at www.astroteam.site and v2 oracle/bolt realms", () => {
+  assert.equal(ONYX_TESTNET_PRESET.aggregatorUrl, "https://www.astroteam.site/api/pull");
+  assert.equal(ONYX_TESTNET_PRESET.boltUrl, "https://www.astroteam.site/api/bolt");
+  assert.equal(ONYX_TESTNET_PRESET.porUrl, "https://www.astroteam.site/api/por");
+  assert(ONYX_TESTNET_PRESET.oracleRealm.endsWith("/oracle_v2"));
+  assert(ONYX_TESTNET_PRESET.boltRealm?.endsWith("/bolt_v2"));
+});
+
+test("SDK v2 features: Bolt state normalization, fresh Pull, 0-gas qeval parsers, retry/failover, builders, and WS stream", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sample = sampleBundle({ feed_id: "GNOT/USD", median_timestamp: nowSec - 1 });
+
+  let boltMode: "v2" | "v1" = "v2";
+  let retryHits = 0;
+  let notFoundHits = 0;
+  const seenUrls: string[] = [];
+
+  const encodeGnoAbci = (rawStr: string) => ({
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      response: {
+        ResponseBase: {
+          Data: Buffer.from(rawStr, "utf8").toString("base64"),
+        },
+      },
+    },
+  });
+
+  const srv = http.createServer(async (req, res) => {
+    seenUrls.push(req.url ?? "");
+    if (req.url === "/v1/prices/GNOT%2FUSD?fresh=1") {
+      retryHits += 1;
+      if (retryHits === 1) {
+        res.statusCode = 503;
+        res.end("upstream busy");
+        return;
+      }
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(sample));
+      return;
+    }
+    if (req.url === "/v1/prices?fresh=1") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ chain_id: "onyx-1", realm_path: ONYX_TESTNET_PRESET.oracleRealm, feeds: [sample] }));
+      return;
+    }
+    if (req.url === "/v1/prices/MISSING") {
+      notFoundHits += 1;
+      res.statusCode = 404;
+      res.end("missing");
+      return;
+    }
+    if (req.method === "POST" && req.url === "/") {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+        params?: { data?: string };
+      };
+      const qData = Buffer.from(rpc.params?.data ?? "", "base64").toString("utf8");
+      res.setHeader("content-type", "application/json");
+
+      if (qData.includes("ExportBoltJSON()")) {
+        const payload =
+          boltMode === "v2"
+            ? {
+                min_delay_blocks: 1,
+                max_settle_window_sec: 180,
+                max_tick_age_sec: 60,
+                total_orders: 2,
+                active_count: 1,
+                settled_count: 1,
+                cancelled_count: 0,
+                active_orders: [{ order_id: 2, feed_id: "BTC/USD", status: "COMMITTED", acceptable_price: 50000_00000000 }],
+                recent_orders: [{ order_id: 1, feed_id: "BTC/USD", status: "SETTLED", acceptable_price: 49500_00000000 }],
+              }
+            : {
+                min_delay_blocks: 1,
+                max_settle_window_sec: 180,
+                max_tick_age_sec: 60,
+                total_orders: 2,
+                settled_count: 1,
+                orders: [
+                  { order_id: 1, feed_id: "BTC/USD", status: "SETTLED" },
+                  { order_id: 2, feed_id: "ETH/USD", status: "COMMITTED" },
+                ],
+              };
+        const gnoStr = `("${JSON.stringify(payload).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" string)`;
+        res.end(JSON.stringify(encodeGnoAbci(gnoStr)));
+        return;
+      }
+
+      if (qData.includes('.VerifyPricePacked("BTC/USD",')) {
+        res.end(
+          JSON.stringify(
+            encodeGnoAbci(
+              `(struct{("BTC/USD" string),(4656082000000 uint64),(8 uint8),(${nowSec} int64),(1773098 int64),(0 uint64),(4 int)} gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/types_v2.PriceData)\n(undefined)`
+            )
+          )
+        );
+        return;
+      }
+      if (qData.includes('.VerifyPricePacked("ETH/USD",')) {
+        res.end(
+          JSON.stringify(
+            encodeGnoAbci(
+              `(struct{("" string),(0 uint64),(0 uint8),(0 int64),(0 int64),(0 uint64),(0 int)} gno.land/p/.../types_v2.PriceData)\n(&(struct{("astrooracle_v2: observation quorum not met" string)} errors.errorString) *errors.errorString)`
+            )
+          )
+        );
+        return;
+      }
+      if (qData.includes('.GetPriceNormalized("BTC/USD", 60, 6)')) {
+        res.end(
+          JSON.stringify(
+            encodeGnoAbci(
+              `(struct{("BTC/USD" string),(46560820000 uint64),(6 uint8),(${nowSec} int64),(1773100 int64),(1 uint64),(4 int)} gno.land/p/.../types_v2.PriceData)\n(undefined)`
+            )
+          )
+        );
+        return;
+      }
+      if (qData.includes('.GetPriceNormalized("BTC/USD", 1, 6)')) {
+        res.end(
+          JSON.stringify(
+            encodeGnoAbci(
+              `(struct{("" string),(0 uint64),(0 uint8),(0 int64),(0 int64),(0 uint64),(0 int)} gno.land/p/.../types_v2.PriceData)\n(&(struct{("astrooracle_v2: price exceeds max allowed age" string)} errors.errorString) *errors.errorString)`
+            )
+          )
+        );
+        return;
+      }
+      if (qData.includes('.GetTWAPStrict("BTC/USD", 300, 60, 2)')) {
+        res.end(JSON.stringify(encodeGnoAbci("(4650000000000 uint64)\n(undefined)")));
+        return;
+      }
+      if (qData.includes('.GetTWAPStrict("BTC/USD", 300, 60, 9)')) {
+        res.end(
+          JSON.stringify(
+            encodeGnoAbci(
+              `(0 uint64)\n(&(struct{("astrooracle_v2: insufficient samples in twap window" string)} errors.errorString) *errors.errorString)`
+            )
+          )
+        );
+        return;
+      }
+    }
+    res.statusCode = 404;
+    res.end("not found");
+  });
+
+  const badRpcSrv = http.createServer((_req, res) => {
+    res.statusCode = 502;
+    res.end("bad gateway");
+  });
+
+  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve) => badRpcSrv.listen(0, "127.0.0.1", () => resolve()));
+  const addr = srv.address();
+  const badAddr = badRpcSrv.address();
+  assert(addr && typeof addr !== "string");
+  assert(badAddr && typeof badAddr !== "string");
+
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const badRpcUrl = `http://127.0.0.1:${badAddr.port}`;
+
+  try {
+    const client = AstroOracleClient.forOnyx({
+      rpcUrl: badRpcUrl,
+      rpcUrls: [baseUrl],
+      aggregatorUrl: baseUrl,
+      boltUrl: baseUrl,
+      maxRetries: 1,
+      retryDelayMs: 5,
+    });
+
+    // Fresh query + 503 retry recovery
+    const freshBundle = await client.fetchPullBundle("GNOT/USD", { fresh: true, maxAgeSec: 60 });
+    assert.equal(freshBundle.feed_id, "GNOT/USD");
+    assert.equal(retryHits, 2);
+
+    const freshAll = await client.fetchAllPullBundles({ fresh: true, maxAgeSec: 60 });
+    assert.equal(freshAll.length, 1);
+    assert(seenUrls.includes("/v1/prices?fresh=1"));
+
+    // 404 should NOT be retried
+    await assert.rejects(() => client.fetchPullBundle("MISSING"), /HTTP 404/);
+    assert.equal(notFoundHits, 1);
+
+    // rpcUrls failover + getBoltState v2 normalization
+    boltMode = "v2";
+    const boltV2 = await client.getBoltState();
+    assert.equal(boltV2.active_count, 1);
+    assert.equal(boltV2.orders.length, 2);
+    assert.equal(boltV2.orders[0].order_id, 2);
+
+    // getBoltState v1 fallback
+    boltMode = "v1";
+    const boltV1 = await client.getBoltState();
+    assert.equal(boltV1.active_orders?.length, 1);
+    assert.equal(boltV1.recent_orders?.length, 1);
+
+    // 0-gas qeval helpers
+    const packed = `4656082000000,${nowSec},${"aa".repeat(32)},${"bb".repeat(64)}`;
+    const vOk = await client.verifyPricePackedOnChain("BTC/USD", packed);
+    assert.equal(vOk.ok, true);
+    assert.equal(vOk.priceBigInt, 4656082000000n);
+    assert.equal(vOk.signerCount, 4);
+
+    const vErr = await client.verifyPricePackedOnChain("ETH/USD", packed);
+    assert.equal(vErr.ok, false);
+    assert.match(vErr.error ?? "", /quorum/i);
+
+    const vInj = await client.verifyPricePackedOnChain('BTC/USD");panic("x', packed);
+    assert.equal(vInj.ok, false);
+    assert.match(vInj.error ?? "", /Invalid feedID/i);
+
+    const vBadObs = await client.verifyPricePackedOnChain("BTC/USD", '123,"inject');
+    assert.equal(vBadObs.ok, false);
+
+    const normOk = await client.getPriceNormalized("BTC/USD", 60, 6);
+    assert.equal(normOk.ok, true);
+    assert.equal(normOk.decimals, 6);
+    assert.equal(normOk.priceBigInt, 46560820000n);
+
+    const normStale = await client.getPriceNormalized("BTC/USD", 1, 6);
+    assert.equal(normStale.ok, false);
+    assert.match(normStale.error ?? "", /age/i);
+
+    const twapOk = await client.getTWAPStrict("BTC/USD", 300, 60, 2);
+    assert.equal(twapOk.ok, true);
+    assert.equal(twapOk.priceBigInt, 4650000000000n);
+
+    const twapLow = await client.getTWAPStrict("BTC/USD", 300, 60, 9);
+    assert.equal(twapLow.ok, false);
+    assert.match(twapLow.error ?? "", /insufficient/i);
+
+    // computeAcceptablePriceBigInt
+    assert.equal(computeAcceptablePriceBigInt(50000_00000000n, "LONG", 100), 50500_00000000n);
+    assert.equal(computeAcceptablePriceBigInt(50000_00000000n, "SHORT", 100), 49500_00000000n);
+    assert.throws(() => computeAcceptablePriceBigInt(50000n, "LONG", 10000), RangeError);
+    assert.throws(() => computeAcceptablePriceBigInt(1n, "SHORT", 5000), RangeError);
+
+    // v2 message builders
+    const cancelMsg = client.buildBoltCancelMessage({ caller: "g1user", orderID: 42n });
+    assert.equal(cancelMsg.value.func, "CancelExpiredOrder");
+    assert.deepEqual(cancelMsg.value.args, ["42"]);
+
+    const forceMsg = client.buildForceSyncMessage({
+      caller: "g1admin",
+      feedID: "BTC/USD",
+      packedObservations: packed,
+    });
+    assert.equal(forceMsg.value.func, "ForceSyncPricePacked");
+
+    const regMsg = client.buildRegisterFeedV2Message({
+      caller: "g1admin",
+      feedID: "SOL/USD",
+      decimals: 8,
+      heartbeatSec: 300,
+      maxDeviationBps: 1000,
+      maxDeviationCeilingBps: 3000,
+      deviationStepBpsPerHr: 300,
+      maxPublishAgeSec: 60,
+      maxFutureSkewSec: 15,
+      maxSpreadSec: 30,
+      historyCap: 32,
+    });
+    assert.equal(regMsg.value.func, "RegisterFeed");
+    assert.deepEqual(regMsg.value.args, [
+      "SOL/USD",
+      "8",
+      "300",
+      "1000",
+      "3000",
+      "300",
+      "60",
+      "15",
+      "30",
+      "32",
+    ]);
+
+    assert.throws(
+      () =>
+        client.buildRegisterFeedV2Message({
+          caller: "g1admin",
+          feedID: "SOL/USD",
+          decimals: 8,
+          heartbeatSec: 300,
+          maxDeviationBps: 1000,
+          maxDeviationCeilingBps: 5500,
+          deviationStepBpsPerHr: 300,
+          maxPublishAgeSec: 60,
+          maxFutureSkewSec: 15,
+          maxSpreadSec: 30,
+          historyCap: 32,
+        }),
+      RangeError
+    );
+
+    const updMsg = client.buildUpdateFeedConfigV2Message({
+      caller: "g1admin",
+      feedID: "BTC/USD",
+      heartbeatSec: 300,
+      maxDeviationBps: 1000,
+      maxDeviationCeilingBps: 3000,
+      deviationStepBpsPerHr: 300,
+      maxPublishAgeSec: 60,
+      maxFutureSkewSec: 15,
+      maxSpreadSec: 30,
+    });
+    assert.equal(updMsg.value.func, "UpdateFeedConfig");
+    assert.deepEqual(updMsg.value.args, ["BTC/USD", "300", "1000", "3000", "300", "60", "15", "30"]);
+
+    assert.throws(
+      () =>
+        client.buildUpdateFeedConfigV2Message({
+          caller: "g1admin",
+          feedID: "BTC/USD",
+          heartbeatSec: 300,
+          maxDeviationBps: 2000,
+          maxDeviationCeilingBps: 1500,
+          deviationStepBpsPerHr: 300,
+          maxPublishAgeSec: 60,
+          maxFutureSkewSec: 15,
+          maxSpreadSec: 0,
+        }),
+      RangeError
+    );
+
+    // WebSocket { ticks: [...] } unwrap + reconnect + clean close
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      onclose: ((ev?: unknown) => void) | null = null;
+      closed = false;
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+
+    const origWs = (globalThis as { WebSocket?: unknown }).WebSocket;
+    try {
+      (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
+      const received: BoltTickFrame[] = [];
+      let opens = 0;
+      let closes = 0;
+      const sub = client.subscribeBoltStream(
+        ["BTC/USD", "ETH/USD"],
+        (tick) => received.push(tick),
+        {
+          streamUrl: "wss://bolt.astroteam.site/v1/bolt/ws",
+          initialReconnectDelayMs: 15,
+          maxReconnectDelayMs: 50,
+          onOpen: () => {
+            opens += 1;
+          },
+          onClose: () => {
+            closes += 1;
+          },
+        }
+      );
+
+      assert.equal(sockets.length, 1);
+      sockets[0].onopen?.();
+      sockets[0].onmessage?.({ data: JSON.stringify({ type: "ping" }) });
+      sockets[0].onmessage?.({
+        data: JSON.stringify({
+          ticks: [
+            { feed_id: "BTC/USD", decimals: 8, mark_price: 100, bid_price: 99, ask_price: 101, timestamp: nowSec, emitted_at_ms: 1, stream_seq: 1, threshold: 3, signer_count: 4, quorum_met: true, observations: [], packed_observations: "x" },
+            { feed_id: "ETH/USD", decimals: 8, mark_price: 200, bid_price: 199, ask_price: 201, timestamp: nowSec, emitted_at_ms: 1, stream_seq: 2, threshold: 3, signer_count: 4, quorum_met: true, observations: [], packed_observations: "y" },
+          ],
+        }),
+      });
+      sockets[0].onmessage?.({
+        data: JSON.stringify({ feed_id: "GNOT/USD", decimals: 8, mark_price: 300, bid_price: 299, ask_price: 301, timestamp: nowSec, emitted_at_ms: 2, stream_seq: 3, threshold: 3, signer_count: 4, quorum_met: true, observations: [], packed_observations: "z" }),
+      });
+
+      assert.equal(opens, 1);
+      assert.equal(received.length, 3);
+      assert.deepEqual(
+        received.map((r) => r.feed_id),
+        ["BTC/USD", "ETH/USD", "GNOT/USD"]
+      );
+
+      // Simulate unexpected socket drop -> triggers reconnect
+      sockets[0].onclose?.({ code: 1006 });
+      await new Promise((r) => setTimeout(r, 35));
+      assert.equal(sockets.length, 2);
+      sockets[1].onopen?.();
+      assert.equal(opens, 2);
+
+      sub.close();
+      assert.equal(sockets[1].closed, true);
+      assert.equal(closes, 2);
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(sockets.length, 2);
+    } finally {
+      (globalThis as { WebSocket?: unknown }).WebSocket = origWs;
+    }
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    await new Promise<void>((resolve) => badRpcSrv.close(() => resolve()));
+  }
 });

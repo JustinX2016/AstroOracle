@@ -7,6 +7,7 @@ import type {
   AllPricesResponse,
   AstroOracleConfig,
   AtomicPullCallParams,
+  BoltCancelV2Params,
   BoltCommitParams,
   BoltCommitV2Params,
   BoltRealmState,
@@ -15,12 +16,18 @@ import type {
   BoltTickFrame,
   ExecuteMessagesParams,
   FeedHistoryResponse,
+  ForceSyncPriceParams,
+  OnChainPriceResult,
   OnChainState,
+  OnChainTwapResult,
   PoRProofBundle,
   PoRRealmState,
   PriceBundle,
   PullOptions,
+  RegisterFeedV2Params,
   RegistryRealmState,
+  SubscribeBoltStreamOptions,
+  UpdateFeedConfigV2Params,
   VaultState,
   VerifiedBundleResult,
   VerifyBundleOptions,
@@ -34,15 +41,89 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
   porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
   registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
-  aggregatorUrl: "https://astro-oracle-six.vercel.app/api/pull",
-  boltUrl: "https://astro-oracle-six.vercel.app/api/bolt",
-  porUrl: "https://astro-oracle-six.vercel.app/api/por",
+  aggregatorUrl: "https://www.astroteam.site/api/pull",
+  boltUrl: "https://www.astroteam.site/api/bolt",
+  porUrl: "https://www.astroteam.site/api/por",
 };
 
 const DEFAULT_MAX_AGE_SEC = 60;
 const DEFAULT_GAS_WANTED = 60_000_000;
 const DEFAULT_GAS_FEE = 150_000;
+const MAX_DEVIATION_HARD_CAP_BPS = 5000n;
+const MAX_HISTORY_CAP = 256;
 const VALID_COINS_RE = /^\d+[a-z][a-z0-9/]{1,63}(,\d+[a-z][a-z0-9/]{1,63})*$/;
+const SAFE_FEED_ID_RE = /^[A-Za-z0-9/_-]{1,64}$/;
+const SAFE_PACKED_OBS_RE = /^[0-9a-fA-F,;]+$/;
+
+class HttpStatusError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpStatusError";
+    this.status = status;
+  }
+}
+
+class AbciApplicationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AbciApplicationError";
+  }
+}
+
+function assertSafeFeedId(feedID: string): string {
+  const clean = feedID.trim();
+  if (!SAFE_FEED_ID_RE.test(clean)) {
+    throw new Error(`Invalid feedID format: "${feedID}"`);
+  }
+  return clean;
+}
+
+function assertSafePackedObs(packedObs: string): string {
+  const clean = packedObs.trim();
+  if (!clean || !SAFE_PACKED_OBS_RE.test(clean)) {
+    throw new Error("Invalid packed observations format (expected hex/integer comma-semicolon tuple)");
+  }
+  return clean;
+}
+
+function toBigIntArg(val: number | bigint, label: string): bigint {
+  if (typeof val === "bigint") return val;
+  if (!Number.isSafeInteger(val)) {
+    throw new RangeError(`${label} must be a safe integer or bigint, got ${val}`);
+  }
+  return BigInt(val);
+}
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function dispatchBoltFrame(
+  raw: string,
+  onTick: (tick: BoltTickFrame) => void,
+  onError?: (err: unknown) => void
+): void {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return;
+    const obj = parsed as { ticks?: unknown; feed_id?: unknown };
+    if (Array.isArray(obj.ticks)) {
+      for (const item of obj.ticks) {
+        if (item && typeof item === "object" && typeof (item as { feed_id?: unknown }).feed_id === "string") {
+          onTick(item as BoltTickFrame);
+        }
+      }
+      return;
+    }
+    if (typeof obj.feed_id === "string") {
+      onTick(parsed as BoltTickFrame);
+    }
+  } catch (err) {
+    onError?.(err);
+  }
+}
 
 export function validateSendCoins(send: string | undefined): string {
   const clean = (send ?? "").trim();
@@ -63,19 +144,33 @@ function escapeDoubleQuotedShellArg(value: string): string {
 export class AstroOracleClient {
   readonly config: AstroOracleConfig;
   private readonly timeoutMs: number;
+  private readonly rpcEndpoints: string[];
+  private readonly maxRetries: number;
+  private readonly retryDelayMs: number;
 
   constructor(config: AstroOracleConfig) {
     if (!config.chainId || !config.rpcUrl || !config.oracleRealm) {
       throw new Error("AstroOracleClient: chainId, rpcUrl, and oracleRealm are required");
     }
+    const rpcEndpoints = Array.from(
+      new Set(
+        [config.rpcUrl, ...(config.rpcUrls ?? [])]
+          .map((u) => u.trim().replace(/\/+$/, ""))
+          .filter(Boolean)
+      )
+    );
     this.config = {
       ...config,
-      rpcUrl: config.rpcUrl.replace(/\/+$/, ""),
+      rpcUrl: rpcEndpoints[0] ?? config.rpcUrl.replace(/\/+$/, ""),
+      rpcUrls: rpcEndpoints.slice(1),
       aggregatorUrl: config.aggregatorUrl ? config.aggregatorUrl.replace(/\/+$/, "") : undefined,
       boltUrl: config.boltUrl ? config.boltUrl.replace(/\/+$/, "") : undefined,
       porUrl: config.porUrl ? config.porUrl.replace(/\/+$/, "") : undefined,
     };
+    this.rpcEndpoints = rpcEndpoints;
     this.timeoutMs = config.requestTimeoutMs ?? 8000;
+    this.maxRetries = Math.max(0, Math.floor(config.maxRetries ?? 2));
+    this.retryDelayMs = Math.max(0, Math.floor(config.retryDelayMs ?? 150));
   }
 
   /** Creates a client pre-configured for the live Gno.land Onyx Testnet (`onyx-1`) deployment. */
@@ -125,7 +220,8 @@ export class AstroOracleClient {
   async fetchPullBundle(feedID: string, opts: PullOptions = {}): Promise<PriceBundle> {
     const agg = this.requireAggregator();
     const encoded = encodeURIComponent(feedID);
-    const bundle = await this.fetchJson<PriceBundle>(`${agg}/v1/prices/${encoded}`);
+    const qs = opts.fresh ? "?fresh=1" : "";
+    const bundle = await this.fetchJson<PriceBundle>(`${agg}/v1/prices/${encoded}${qs}`);
     AstroOracleClient.validateBundle(bundle, opts);
     return bundle;
   }
@@ -133,7 +229,8 @@ export class AstroOracleClient {
   /** Fetches all active feed bundles from the Aggregator Pull-API, optionally validating quorum/freshness. */
   async fetchAllPullBundles(opts: PullOptions & { filterValid?: boolean } = {}): Promise<PriceBundle[]> {
     const agg = this.requireAggregator();
-    const res = await this.fetchJson<AllPricesResponse>(`${agg}/v1/prices`);
+    const qs = opts.fresh ? "?fresh=1" : "";
+    const res = await this.fetchJson<AllPricesResponse>(`${agg}/v1/prices${qs}`);
     const feeds = Array.isArray(res.feeds) ? res.feeds : [];
     if (opts.filterValid === false) {
       return feeds;
@@ -156,7 +253,7 @@ export class AstroOracleClient {
 
   /** Queries ring-buffer historical rounds for `feedID` via `ExportFeedHistoryJSON`. */
   async getFeedHistory(feedID: string, limit = 32): Promise<FeedHistoryResponse> {
-    const safeFeed = feedID.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const safeFeed = assertSafeFeedId(feedID);
     const raw = await this.qEval(
       this.config.oracleRealm,
       `ExportFeedHistoryJSON("${safeFeed}", ${Math.max(1, Math.floor(limit))})`
@@ -173,13 +270,129 @@ export class AstroOracleClient {
     return JSON.parse(raw) as VaultState;
   }
 
-  /** Queries the configured Astro Bolt commit-reveal realm state via `ExportBoltJSON()`. */
+  /** Queries the configured Astro Bolt commit-reveal realm state via `ExportBoltJSON()`, normalizing v2 and v1 payloads. */
   async getBoltState(boltRealm = this.config.boltRealm): Promise<BoltRealmState> {
     if (!boltRealm) {
       throw new Error("AstroOracleClient: boltRealm is not configured");
     }
-    const raw = await this.qEval(boltRealm, "ExportBoltJSON()");
-    return JSON.parse(raw) as BoltRealmState;
+    const rawJson = await this.qEval(boltRealm, "ExportBoltJSON()");
+    const raw = JSON.parse(rawJson) as Partial<BoltRealmState>;
+    if (Array.isArray(raw.active_orders) || Array.isArray(raw.recent_orders)) {
+      const activeOrders = Array.isArray(raw.active_orders) ? raw.active_orders : [];
+      const recentOrders = Array.isArray(raw.recent_orders) ? raw.recent_orders : [];
+      return {
+        min_delay_blocks: raw.min_delay_blocks ?? 1,
+        max_settle_window_sec: raw.max_settle_window_sec ?? 180,
+        max_tick_age_sec: raw.max_tick_age_sec ?? 60,
+        total_orders: raw.total_orders ?? 0,
+        active_count: raw.active_count ?? activeOrders.length,
+        settled_count: raw.settled_count ?? 0,
+        cancelled_count: raw.cancelled_count ?? 0,
+        active_orders: activeOrders,
+        recent_orders: recentOrders,
+        orders: [...activeOrders, ...recentOrders],
+      };
+    }
+    const legacyOrders = Array.isArray(raw.orders) ? raw.orders : [];
+    const activeOrders = legacyOrders.filter((o) => o.status === "COMMITTED");
+    const recentOrders = legacyOrders.filter((o) => o.status !== "COMMITTED");
+    return {
+      min_delay_blocks: raw.min_delay_blocks ?? 1,
+      max_settle_window_sec: raw.max_settle_window_sec ?? 180,
+      max_tick_age_sec: raw.max_tick_age_sec ?? 60,
+      total_orders: raw.total_orders ?? legacyOrders.length,
+      active_count: raw.active_count ?? activeOrders.length,
+      settled_count: raw.settled_count ?? 0,
+      cancelled_count: raw.cancelled_count ?? 0,
+      active_orders: activeOrders,
+      recent_orders: recentOrders,
+      orders: legacyOrders,
+    };
+  }
+
+  /** Performs a zero-gas on-chain stateless M-of-N Ed25519 check via `oracle_v2.VerifyPricePacked`. */
+  async verifyPricePackedOnChain(feedID: string, packedObs: string): Promise<OnChainPriceResult> {
+    const started = Date.now();
+    try {
+      const cleanFeed = assertSafeFeedId(feedID);
+      const cleanPacked = assertSafePackedObs(packedObs);
+      const raw = await this.abciQuery(
+        "vm/qeval",
+        `${this.config.oracleRealm}.VerifyPricePacked("${cleanFeed}", "${cleanPacked}")`
+      );
+      return parsePriceDataTupleOutput(raw, Math.max(1, Date.now() - started));
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Math.max(1, Date.now() - started),
+        raw: "",
+      };
+    }
+  }
+
+  /** Performs a zero-gas `oracle_v2.GetPriceNormalized` query scaled safely to `targetDecimals`. */
+  async getPriceNormalized(
+    feedID: string,
+    maxAgeSec: number,
+    targetDecimals: number
+  ): Promise<OnChainPriceResult> {
+    const started = Date.now();
+    try {
+      const cleanFeed = assertSafeFeedId(feedID);
+      if (!Number.isSafeInteger(maxAgeSec) || maxAgeSec < 0) {
+        throw new Error(`Invalid maxAgeSec: ${maxAgeSec}`);
+      }
+      if (!Number.isInteger(targetDecimals) || targetDecimals < 0 || targetDecimals > 36) {
+        throw new Error(`Invalid targetDecimals: ${targetDecimals}`);
+      }
+      const raw = await this.abciQuery(
+        "vm/qeval",
+        `${this.config.oracleRealm}.GetPriceNormalized("${cleanFeed}", ${maxAgeSec}, ${targetDecimals})`
+      );
+      return parsePriceDataTupleOutput(raw, Math.max(1, Date.now() - started));
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Math.max(1, Date.now() - started),
+        raw: "",
+      };
+    }
+  }
+
+  /** Performs a zero-gas `oracle_v2.GetTWAPStrict` query enforcing freshness and minimum window samples. */
+  async getTWAPStrict(
+    feedID: string,
+    windowSec: number,
+    maxAgeSec = 0,
+    minSamples = 2
+  ): Promise<OnChainTwapResult> {
+    const started = Date.now();
+    try {
+      const cleanFeed = assertSafeFeedId(feedID);
+      if (!Number.isSafeInteger(windowSec) || windowSec <= 0) {
+        throw new Error(`Invalid windowSec: ${windowSec}`);
+      }
+      if (!Number.isSafeInteger(maxAgeSec) || maxAgeSec < 0) {
+        throw new Error(`Invalid maxAgeSec: ${maxAgeSec}`);
+      }
+      if (!Number.isInteger(minSamples) || minSamples < 0) {
+        throw new Error(`Invalid minSamples: ${minSamples}`);
+      }
+      const raw = await this.abciQuery(
+        "vm/qeval",
+        `${this.config.oracleRealm}.GetTWAPStrict("${cleanFeed}", ${windowSec}, ${maxAgeSec}, ${minSamples})`
+      );
+      return parseUint64TupleOutput(raw, Math.max(1, Date.now() - started));
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        latencyMs: Math.max(1, Date.now() - started),
+        raw: "",
+      };
+    }
   }
 
   /** Cryptographically verifies a Pull or Bolt bundle against this client's chain/realm domain. */
@@ -236,37 +449,131 @@ export class AstroOracleClient {
     return Array.isArray(res.ticks) ? res.ticks : [];
   }
 
-  /** Subscribes to live Astro Bolt ticks via WebSocket (`ws://`/`wss://`) or SSE (`http(s)://`). */
+  /** Subscribes to live Astro Bolt ticks via WebSocket (`ws://`/`wss://`) with exponential reconnect backoff or SSE (`http(s)://`). */
   subscribeBoltStream(
     feeds: string[],
     onTick: (tick: BoltTickFrame) => void,
-    opts: { onError?: (err: unknown) => void; streamUrl?: string } = {}
+    opts: SubscribeBoltStreamOptions = {}
   ): { close: () => void } {
     const base = (opts.streamUrl || this.requireBoltUrl()).replace(/\/+$/, "");
     const qs = feeds.length > 0 ? `?feeds=${encodeURIComponent(feeds.join(","))}` : "";
 
     if (/^wss?:\/\//i.test(base)) {
       const wsUrl = base.endsWith("/ws") ? `${base}${qs}` : `${base}/v1/bolt/ws${qs}`;
+      interface WsLike {
+        onopen: ((ev?: unknown) => void) | null;
+        onmessage: ((ev: { data: string }) => void) | null;
+        onerror: ((ev: unknown) => void) | null;
+        onclose: ((ev?: unknown) => void) | null;
+        close: () => void;
+      }
       const WsCtor = (globalThis as unknown as {
-        WebSocket?: new (url: string) => {
-          onmessage: ((ev: { data: string }) => void) | null;
-          onerror: ((ev: unknown) => void) | null;
-          close: () => void;
-        };
+        WebSocket?: new (url: string) => WsLike;
       }).WebSocket;
       if (!WsCtor) {
         throw new Error("WebSocket is not available in this runtime");
       }
-      const ws = new WsCtor(wsUrl);
-      ws.onmessage = (ev) => {
-        try {
-          onTick(JSON.parse(ev.data) as BoltTickFrame);
-        } catch (err) {
-          opts.onError?.(err);
+
+      const autoReconnect = opts.autoReconnect ?? true;
+      const initialDelay = Math.max(10, Math.floor(opts.initialReconnectDelayMs ?? 500));
+      const maxDelay = Math.max(initialDelay, Math.floor(opts.maxReconnectDelayMs ?? 15_000));
+      const heartbeatTimeoutMs =
+        opts.heartbeatTimeoutMs && opts.heartbeatTimeoutMs > 0 ? Math.floor(opts.heartbeatTimeoutMs) : 0;
+
+      let closed = false;
+      let attempt = 0;
+      let activeWs: WsLike | null = null;
+      let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+      let heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearTimers = () => {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        if (heartbeatTimer) {
+          clearTimeout(heartbeatTimer);
+          heartbeatTimer = null;
         }
       };
-      ws.onerror = (ev) => opts.onError?.(ev);
-      return { close: () => ws.close() };
+
+      const resetHeartbeat = (ws: WsLike) => {
+        if (heartbeatTimer) {
+          clearTimeout(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+        if (heartbeatTimeoutMs > 0 && !closed) {
+          heartbeatTimer = setTimeout(() => {
+            if (!closed && activeWs === ws) {
+              try {
+                ws.close();
+              } catch {
+                // ignore close errors during watchdog reset
+              }
+            }
+          }, heartbeatTimeoutMs);
+        }
+      };
+
+      const connect = () => {
+        if (closed) return;
+        const ws = new WsCtor(wsUrl);
+        activeWs = ws;
+
+        ws.onopen = () => {
+          if (closed || activeWs !== ws) return;
+          attempt = 0;
+          resetHeartbeat(ws);
+          opts.onOpen?.();
+        };
+
+        ws.onmessage = (ev) => {
+          if (closed || activeWs !== ws) return;
+          resetHeartbeat(ws);
+          dispatchBoltFrame(ev.data, onTick, opts.onError);
+        };
+
+        ws.onerror = (ev) => {
+          if (closed || activeWs !== ws) return;
+          opts.onError?.(ev);
+        };
+
+        ws.onclose = (ev) => {
+          if (heartbeatTimer) {
+            clearTimeout(heartbeatTimer);
+            heartbeatTimer = null;
+          }
+          if (activeWs !== ws) return;
+          activeWs = null;
+          opts.onClose?.(ev);
+          if (!closed && autoReconnect) {
+            const delay = Math.min(maxDelay, initialDelay * 2 ** attempt);
+            attempt += 1;
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              connect();
+            }, delay);
+          }
+        };
+      };
+
+      connect();
+      return {
+        close: () => {
+          closed = true;
+          clearTimers();
+          const ws = activeWs;
+          activeWs = null;
+          if (ws) {
+            ws.onopen = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.onclose = null;
+            ws.close();
+            opts.onClose?.();
+          }
+        },
+      };
     }
 
     const sseUrl = base.endsWith("/stream")
@@ -277,6 +584,7 @@ export class AstroOracleClient {
 
     const EsCtor = (globalThis as unknown as {
       EventSource?: new (url: string) => {
+        onopen?: ((ev?: unknown) => void) | null;
         addEventListener: (type: string, fn: (ev: { data: string }) => void) => void;
         onerror: ((ev: unknown) => void) | null;
         close: () => void;
@@ -286,15 +594,17 @@ export class AstroOracleClient {
       throw new Error("EventSource is not available in this runtime");
     }
     const es = new EsCtor(sseUrl);
+    es.onopen = () => opts.onOpen?.();
     es.addEventListener("tick", (ev) => {
-      try {
-        onTick(JSON.parse(ev.data) as BoltTickFrame);
-      } catch (err) {
-        opts.onError?.(err);
-      }
+      dispatchBoltFrame(ev.data, onTick, opts.onError);
     });
     es.onerror = (ev) => opts.onError?.(ev);
-    return { close: () => es.close() };
+    return {
+      close: () => {
+        es.close();
+        opts.onClose?.();
+      },
+    };
   }
 
   /** Fetches live Proof of Reserve attestation bundles across all configured reserves. */
@@ -401,7 +711,10 @@ export class AstroOracleClient {
     });
   }
 
-  /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder` (v1). */
+  /**
+   * Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder` (v1).
+   * @deprecated Use `buildBoltV2CommitMessage()` for `bolt_v2`.
+   */
   buildBoltCommitMessage(params: BoltCommitParams): AdenaMessage {
     const pkgPath = params.boltRealm ?? this.config.boltRealm;
     if (!pkgPath) {
@@ -423,7 +736,10 @@ export class AstroOracleClient {
     });
   }
 
-  /** Builds an Adena `/vm.m_call` message for Phase 2 `bolt.SettlePerpOrderWithBolt` (v1). */
+  /**
+   * Builds an Adena `/vm.m_call` message for Phase 2 `bolt.SettlePerpOrderWithBolt` (v1).
+   * @deprecated Use `buildBoltV2SettleMessage()` for `bolt_v2`.
+   */
   buildBoltSettleMessage(params: BoltSettleParams): AdenaMessage {
     const pkgPath = params.boltRealm ?? this.config.boltRealm;
     if (!pkgPath) {
@@ -471,6 +787,86 @@ export class AstroOracleClient {
       pkgPath,
       func: "SettleOrder",
       args: [String(params.orderID), params.packedObservations],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `bolt_v2.CancelExpiredOrder` (allowed only after `max_settle_window_sec`). */
+  buildBoltCancelMessage(params: BoltCancelV2Params): AdenaMessage {
+    const pkgPath = params.boltRealm ?? this.config.boltRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "CancelExpiredOrder",
+      args: [String(params.orderID)],
+    });
+  }
+
+  /** Builds an Admin `/vm.m_call` recovery message for `oracle_v2.ForceSyncPricePacked`. */
+  buildForceSyncMessage(params: ForceSyncPriceParams): AdenaMessage {
+    const cleanFeed = assertSafeFeedId(params.feedID);
+    const cleanPacked = assertSafePackedObs(params.packedObservations);
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: params.oracleRealm ?? this.config.oracleRealm,
+      func: "ForceSyncPricePacked",
+      args: [cleanFeed, cleanPacked],
+    });
+  }
+
+  /** Builds an Admin `/vm.m_call` message for `oracle_v2.RegisterFeed` (10 args). */
+  buildRegisterFeedV2Message(params: RegisterFeedV2Params): AdenaMessage {
+    const cleanFeed = assertSafeFeedId(params.feedID);
+    if (!Number.isInteger(params.decimals) || params.decimals < 0 || params.decimals > 36) {
+      throw new RangeError(`RegisterFeed: invalid decimals ${params.decimals}`);
+    }
+    if (!Number.isInteger(params.historyCap) || params.historyCap < 0 || params.historyCap > MAX_HISTORY_CAP) {
+      throw new RangeError(`RegisterFeed: historyCap must be within [0, ${MAX_HISTORY_CAP}]`);
+    }
+    const bounds = validateFeedV2Bounds(params);
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: params.oracleRealm ?? this.config.oracleRealm,
+      func: "RegisterFeed",
+      args: [
+        cleanFeed,
+        String(params.decimals),
+        String(bounds.heartbeatSec),
+        String(bounds.maxDeviationBps),
+        String(bounds.maxDeviationCeilingBps),
+        String(bounds.deviationStepBpsPerHr),
+        String(bounds.maxPublishAgeSec),
+        String(bounds.maxFutureSkewSec),
+        String(bounds.maxSpreadSec),
+        String(params.historyCap),
+      ],
+    });
+  }
+
+  /** Builds an Admin `/vm.m_call` message for `oracle_v2.UpdateFeedConfig` (8 args). */
+  buildUpdateFeedConfigV2Message(params: UpdateFeedConfigV2Params): AdenaMessage {
+    const cleanFeed = assertSafeFeedId(params.feedID);
+    const bounds = validateFeedV2Bounds(params);
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: params.oracleRealm ?? this.config.oracleRealm,
+      func: "UpdateFeedConfig",
+      args: [
+        cleanFeed,
+        String(bounds.heartbeatSec),
+        String(bounds.maxDeviationBps),
+        String(bounds.maxDeviationCeilingBps),
+        String(bounds.deviationStepBpsPerHr),
+        String(bounds.maxPublishAgeSec),
+        String(bounds.maxFutureSkewSec),
+        String(bounds.maxSpreadSec),
+      ],
     });
   }
 
@@ -669,54 +1065,230 @@ export class AstroOracleClient {
   }
 
   private async abciQuery(path: string, data: string): Promise<string> {
-    const resp = await this.fetchJson<{
-      error?: { message?: string; data?: string };
-      result?: {
-        response?: {
-          ResponseBase?: { Error?: unknown; Data?: string | null; Log?: string };
-          Error?: unknown;
-          Data?: string | null;
-          Log?: string;
-        };
-      };
-    }>(this.config.rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "abci_query",
-        params: { path, data: encodeBase64Utf8(data) },
-      }),
+    const payload = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "abci_query",
+      params: { path, data: encodeBase64Utf8(data) },
     });
+    let lastErr: Error = new Error("No RPC endpoint configured");
 
-    if (resp.error) {
-      throw new Error(resp.error.data || resp.error.message || "TM2 RPC error");
-    }
-    const base = resp.result?.response?.ResponseBase ?? resp.result?.response;
-    if (!base) {
-      throw new Error("Malformed ABCI query response");
-    }
-    if (base.Error) {
-      throw new Error(base.Log || JSON.stringify(base.Error));
-    }
-    return base.Data ? decodeBase64Utf8(base.Data) : "";
-  }
+    for (const endpoint of this.rpcEndpoints) {
+      try {
+        const resp = await this.fetchJson<{
+          error?: { message?: string; data?: string };
+          result?: {
+            response?: {
+              ResponseBase?: { Error?: unknown; Data?: string | null; Log?: string };
+              Error?: unknown;
+              Data?: string | null;
+              Log?: string;
+            };
+          };
+        }>(
+          endpoint,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+          },
+          true
+        );
 
-  private async fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      const res = await fetch(url, { ...init, signal: controller.signal });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`HTTP ${res.status} from ${url}${text ? `: ${text}` : ""}`);
+        if (resp.error) {
+          throw new AbciApplicationError(resp.error.data || resp.error.message || "TM2 RPC error");
+        }
+        const base = resp.result?.response?.ResponseBase ?? resp.result?.response;
+        if (!base) {
+          throw new Error("Malformed ABCI query response");
+        }
+        if (base.Error) {
+          throw new AbciApplicationError(base.Log || JSON.stringify(base.Error));
+        }
+        return base.Data ? decodeBase64Utf8(base.Data) : "";
+      } catch (err) {
+        if (err instanceof AbciApplicationError) {
+          throw new Error(err.message);
+        }
+        lastErr = err instanceof Error ? err : new Error(String(err));
       }
-      return (await res.json()) as T;
-    } finally {
-      clearTimeout(timer);
+    }
+    throw lastErr;
+  }
+
+  private async fetchJson<T>(
+    url: string,
+    init?: RequestInit,
+    retryable = !init?.method || init.method.toUpperCase() === "GET"
+  ): Promise<T> {
+    const attempts = retryable ? this.maxRetries + 1 : 1;
+    let lastErr: Error = new Error(`Failed request to ${url}`);
+
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      try {
+        const res = await fetch(url, { ...init, signal: controller.signal });
+        if (!res.ok) {
+          const text = await res.text().catch(() => "");
+          throw new HttpStatusError(
+            res.status,
+            `HTTP ${res.status} from ${url}${text ? `: ${text}` : ""}`
+          );
+        }
+        return (await res.json()) as T;
+      } catch (err) {
+        lastErr = err instanceof Error ? err : new Error(String(err));
+        const transient =
+          !(err instanceof HttpStatusError) || err.status === 429 || err.status >= 500;
+        if (!transient || attempt + 1 >= attempts) {
+          throw lastErr;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      await sleep(this.retryDelayMs * 2 ** attempt);
+    }
+    throw lastErr;
+  }
+}
+
+function validateFeedV2Bounds(params: {
+  heartbeatSec: number | bigint;
+  maxDeviationBps: number | bigint;
+  maxDeviationCeilingBps: number | bigint;
+  deviationStepBpsPerHr: number | bigint;
+  maxPublishAgeSec: number | bigint;
+  maxFutureSkewSec: number | bigint;
+  maxSpreadSec: number | bigint;
+}) {
+  const heartbeatSec = toBigIntArg(params.heartbeatSec, "heartbeatSec");
+  const maxDeviationBps = toBigIntArg(params.maxDeviationBps, "maxDeviationBps");
+  const maxDeviationCeilingBps = toBigIntArg(params.maxDeviationCeilingBps, "maxDeviationCeilingBps");
+  const deviationStepBpsPerHr = toBigIntArg(params.deviationStepBpsPerHr, "deviationStepBpsPerHr");
+  const maxPublishAgeSec = toBigIntArg(params.maxPublishAgeSec, "maxPublishAgeSec");
+  const maxFutureSkewSec = toBigIntArg(params.maxFutureSkewSec, "maxFutureSkewSec");
+  const maxSpreadSec = toBigIntArg(params.maxSpreadSec, "maxSpreadSec");
+
+  if (maxSpreadSec <= 0n) {
+    throw new RangeError("maxSpreadSec must be positive");
+  }
+  if (heartbeatSec <= 0n || maxPublishAgeSec <= 0n || maxFutureSkewSec < 0n) {
+    throw new RangeError("Invalid feed age/skew/heartbeat bounds");
+  }
+  if (
+    maxDeviationBps < 0n ||
+    maxDeviationCeilingBps < 0n ||
+    deviationStepBpsPerHr < 0n ||
+    maxDeviationBps > MAX_DEVIATION_HARD_CAP_BPS ||
+    maxDeviationCeilingBps > MAX_DEVIATION_HARD_CAP_BPS
+  ) {
+    throw new RangeError(`Deviation bounds must be within [0, ${MAX_DEVIATION_HARD_CAP_BPS}] bps`);
+  }
+  if (maxDeviationBps > 0n && maxDeviationCeilingBps > 0n && maxDeviationCeilingBps < maxDeviationBps) {
+    throw new RangeError("maxDeviationCeilingBps must be >= maxDeviationBps when both are non-zero");
+  }
+  return {
+    heartbeatSec,
+    maxDeviationBps,
+    maxDeviationCeilingBps,
+    deviationStepBpsPerHr,
+    maxPublishAgeSec,
+    maxFutureSkewSec,
+    maxSpreadSec,
+  };
+}
+
+function extractTupleError(errLine: string): string | null {
+  const errStrMatch = errLine.match(/\("((?:\\.|[^"\\])*)"\s+string\)/);
+  if (errStrMatch) {
+    try {
+      return JSON.parse(`"${errStrMatch[1]}"`) as string;
+    } catch {
+      return errStrMatch[1];
     }
   }
+  return null;
+}
+
+/** Parses a two-value `(types_v2.PriceData, error)` TM2 `vm/qeval` tuple response. */
+export function parsePriceDataTupleOutput(raw: string, latencyMs = 0): OnChainPriceResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Empty vm/qeval response", latencyMs, raw };
+  }
+  const lines = trimmed.split(/\r?\n/);
+  const dataLine = lines[0] ?? "";
+  const errLine = lines.slice(1).join("\n").trim();
+
+  const errMsg = extractTupleError(errLine);
+  if (errMsg !== null) {
+    return { ok: false, error: errMsg, latencyMs, raw };
+  }
+
+  if (errLine === "(undefined)" || /^\(nil\b/.test(errLine)) {
+    const structMatch = dataLine.match(
+      /\(struct\{\("([^"]*)"\s+string\),\((\d+)\s+uint64\),\((\d+)\s+uint8\),\((-?\d+)\s+int64\),\((-?\d+)\s+int64\),\((\d+)\s+uint64\),\((-?\d+)\s+int\)\}/
+    );
+    if (structMatch) {
+      return {
+        ok: true,
+        feedId: structMatch[1],
+        price: Number(structMatch[2]),
+        priceBigInt: BigInt(structMatch[2]),
+        decimals: Number(structMatch[3]),
+        timestamp: Number(structMatch[4]),
+        blockHeight: Number(structMatch[5]),
+        roundId: Number(structMatch[6]),
+        signerCount: Number(structMatch[7]),
+        latencyMs,
+        raw,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    error: errLine || "Unexpected vm/qeval tuple response",
+    latencyMs,
+    raw,
+  };
+}
+
+/** Parses a two-value `(uint64, error)` TM2 `vm/qeval` tuple response (e.g. `GetTWAPStrict`). */
+export function parseUint64TupleOutput(raw: string, latencyMs = 0): OnChainTwapResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Empty vm/qeval response", latencyMs, raw };
+  }
+  const lines = trimmed.split(/\r?\n/);
+  const valLine = (lines[0] ?? "").trim();
+  const errLine = lines.slice(1).join("\n").trim();
+
+  const errMsg = extractTupleError(errLine);
+  if (errMsg !== null) {
+    return { ok: false, error: errMsg, latencyMs, raw };
+  }
+
+  if (errLine === "(undefined)" || /^\(nil\b/.test(errLine)) {
+    const valMatch = valLine.match(/^\((\d+)\s+uint64\)$/);
+    if (valMatch) {
+      return {
+        ok: true,
+        price: Number(valMatch[1]),
+        priceBigInt: BigInt(valMatch[1]),
+        latencyMs,
+        raw,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    error: errLine || "Unexpected vm/qeval tuple response",
+    latencyMs,
+    raw,
+  };
 }
 
 export function unwrapGnoStringResult(raw: string): string {

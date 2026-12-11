@@ -1,5 +1,18 @@
 import { useState } from "react";
-import { Code2, Copy, ExternalLink, Layers, Package, Rocket, Terminal, Zap } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  Code2,
+  Copy,
+  ExternalLink,
+  Globe,
+  Layers,
+  Package,
+  Play,
+  Rocket,
+  Terminal,
+  Zap,
+} from "lucide-react";
 import { copyToClipboard } from "../lib/format";
 import { qRender } from "../lib/gnoRpc";
 import { UI_COPY, type Locale } from "../lib/i18n";
@@ -12,7 +25,78 @@ interface DeveloperGuideProps {
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
-type CodeTab = "gnolang" | "perps" | "sdk" | "deploy" | "push";
+type CodeTab = "gnolang" | "perps" | "sdk" | "api" | "deploy" | "push";
+
+interface EndpointTestResult {
+  id: string;
+  status: number;
+  latencyMs: number;
+  preview: string;
+  ok: boolean;
+}
+
+const ONCHAIN_ERROR_REF = [
+  {
+    code: "ErrReplayTimestamp",
+    realm: "oracle_v2",
+    cause: "Per-signer timestamp or batch median timestamp is not strictly newer than the last committed round.",
+    fix: "Use VerifyAndUpdateIfNewer for parallel same-block DeFi pulls/liquidations, or pass ?fresh=1 on Pull-API.",
+  },
+  {
+    code: "ErrCircuitBreaker",
+    realm: "oracle_v2",
+    cause: "Median price deviates beyond effective_max_deviation_bps (time-scaled up to ceiling <= 5000 bps).",
+    fix: "Wait for time-scaled ceiling step or recover safely via Admin ForceSyncPricePacked.",
+  },
+  {
+    code: "ErrStalePrice",
+    realm: "oracle_v2",
+    cause: "Latest round or packed observation exceeds maxAgeSec / MaxPublishAgeSec (60s) or minTimestamp.",
+    fix: "Fetch a fresh Pull bundle or causal Bolt tick (?fresh=1) before broadcasting.",
+  },
+  {
+    code: "ErrUnauthorized / ErrPaused / ErrFeedPaused",
+    realm: "oracle_v2",
+    cause: "Caller lacks Admin/Guardian role, or oracle/feed is emergency-paused.",
+    fix: "Check ExportStateJSON().global_paused & feed.paused; use Admin account or unpause first.",
+  },
+  {
+    code: "ErrInvalidMaxSpread / ErrInvalidFeedConfig",
+    realm: "oracle_v2",
+    cause: "maxSpreadSec <= 0, ceiling > 5000 bps, or ceiling < base max_deviation_bps.",
+    fix: "Set positive maxSpreadSec (e.g. 30s) and valid bounds in RegisterFeed / UpdateFeedConfig.",
+  },
+  {
+    code: "ErrTWAPDivergence / ErrInsufficientSamples",
+    realm: "oracle_v2",
+    cause: "Spot price diverges past TWAP bound or ring buffer has < minSamples in window.",
+    fix: "Query GetTWAPStrict with an appropriate windowSec or allow relayer heartbeats to populate rounds.",
+  },
+  {
+    code: "ErrPriceOverflow",
+    realm: "oracle_v2",
+    cause: "Scaled price in GetPriceNormalized overflows uint64 when scaling up decimals.",
+    fix: "Use targetDecimals appropriate for the asset (e.g. 6 for aUSDC, 8 for USD mark).",
+  },
+  {
+    code: "minimum 1-block delay / tick exceeds window",
+    realm: "bolt_v2",
+    cause: "SettleOrder called in commit block N, after 180s expiry, or tick.Timestamp <= commitTime.",
+    fix: "Wait >= block N+1 and query /v1/ticks/at?feed=...&after_ts=<commit_time>.",
+  },
+  {
+    code: "LONG/SHORT fill price slippage",
+    realm: "bolt_v2",
+    cause: "LONG fill > AcceptablePrice or SHORT fill < AcceptablePrice.",
+    fix: "Recompute directional acceptablePrice with computeAcceptablePriceBigInt(mark, side, slippageBps).",
+  },
+  {
+    code: "cannot cancel before settlement window expires",
+    realm: "bolt_v2",
+    cause: "CancelExpiredOrder called before CommitTime + 180s (anti-free-option protection).",
+    fix: "Wait until settlement window expires before calling CancelExpiredOrder.",
+  },
+];
 
 const LIVE_CONTRACTS = [
   {
@@ -74,6 +158,9 @@ export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGu
   const [renderOutput, setRenderOutput] = useState<string>("");
   const [renderErr, setRenderErr] = useState<string>("");
   const [loadingRender, setLoadingRender] = useState(false);
+  const [errorsExpanded, setErrorsExpanded] = useState(false);
+  const [testingEndpoint, setTestingEndpoint] = useState<string | null>(null);
+  const [endpointResult, setEndpointResult] = useState<EndpointTestResult | null>(null);
 
   const consumerSnippet = `package my_protocol
 
@@ -146,14 +233,18 @@ const settleMsg = astro.buildBoltV2SettleMessage({
   packedObservations: causalTick.packed_observations,
 });`;
 
-  const deploySnippet = `# Deploy all 5 packages/realms + bootstrap 3 signers & 5 USD feeds on Onyx
+  const deploySnippet = `# Sequential Onyx v2 deployment (wait for vm/qfile enablement between packages:
+# p/types_v2 -> p/ringbuf_v2 -> p/verifier_v2 -> r/oracle_v2 -> r/bolt_v2 -> r/demo_vault_v2)
 powershell -ExecutionPolicy Bypass -File .\\scripts\\deploy-onyx.ps1 \`
   -Namespace "${namespace}" \`
   -KeyName "${keyName}" \`
-  -Bootstrap`;
+  -Bootstrap
 
-  const pushSnippet = `# Fetch live CEX medians (Binance, Coinbase, Kraken, OKX, Bybit, KuCoin)
-# and push 3 M-of-N signed batch rounds + demo_vault atomic pull test:
+# Inspect CLI flags for gnokey maketx addpkg / call:
+gnokey maketx call -pkgpath "${network.oracleRealm}" -func "UpdatePricePacked" -args "BTC/USD" -args "<packed>" -chainid "${network.chainId}" -remote "${network.rpcUrl}" ${keyName}`;
+
+  const pushSnippet = `# Fetch live 8-CEX medians (Coinbase, Kraken, Binance.US, Bitstamp, KuCoin, OKX, Binance, Bybit)
+# and push 3 M-of-N signed batch rounds onto oracle_v2:
 cd offchain
 go run ./cmd/astro-push \`
   -chain-id ${network.chainId} \`
@@ -162,9 +253,16 @@ go run ./cmd/astro-push \`
   -remote ${network.rpcUrl} \`
   -rounds 3 -eval-vault=true`;
 
+  const originBase =
+    typeof window !== "undefined" ? window.location.origin : "https://www.astroteam.site";
+
   const sdkAggregatorUrl = network.aggregatorUrl.startsWith("/")
-    ? `${typeof window !== "undefined" ? window.location.origin : "https://astro-oracle-six.vercel.app"}${network.aggregatorUrl}`
+    ? `${originBase}${network.aggregatorUrl}`
     : network.aggregatorUrl;
+
+  const boltApiBase = (network.boltUrl || "/api/bolt").startsWith("/")
+    ? `${originBase}${network.boltUrl || "/api/bolt"}`
+    : (network.boltUrl || `${originBase}/api/bolt`).replace(/\/+$/, "");
 
   const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
 
@@ -181,6 +279,72 @@ const { txHash } = await oracle.executeWithPullViaAdena({
   feedID: "GNOT/USD",
 });`;
 
+  const apiEndpoints = [
+    {
+      id: "pull-health",
+      method: "GET",
+      url: `${sdkAggregatorUrl}/health`,
+      note: "Pull status, oracle_v2 realm, threshold & signer count",
+    },
+    {
+      id: "pull-prices",
+      method: "GET",
+      url: `${sdkAggregatorUrl}/v1/prices?fresh=1`,
+      note: "M-of-N signed bundles (?fresh=1 3000ms per-IP cooldown)",
+    },
+    {
+      id: "pull-rpc",
+      method: "POST",
+      url: `${sdkAggregatorUrl}/v1/rpc`,
+      note: "Whitelisted JSON-RPC proxy (status, health, abci_query, block)",
+    },
+    {
+      id: "bolt-health",
+      method: "GET",
+      url: `${boltApiBase}/health`,
+      note: "Bolt v2 realm status, interval_ms & quorum health",
+    },
+    {
+      id: "bolt-ticks-at",
+      method: "GET",
+      url: `${boltApiBase}/v1/ticks/at?feed=BTC%2FUSD&after_ts=${Math.floor(Date.now() / 1000) - 30}`,
+      note: "Causal Bolt tick lookup (tick.timestamp > after_ts)",
+    },
+    {
+      id: "bolt-ws",
+      method: "WS",
+      url: "wss://bolt.astroteam.site/v1/bolt/ws?feeds=BTC/USD,ETH/USD",
+      note: "24/7 RFC 6455 stream (max 256 subs / 16 per IP)",
+    },
+  ];
+
+  const testApiEndpoint = async (id: string, url: string) => {
+    setTestingEndpoint(id);
+    const started = performance.now();
+    try {
+      const resp = await fetch(url);
+      const latencyMs = Math.max(1, Math.round(performance.now() - started));
+      const text = await resp.text();
+      setEndpointResult({
+        id,
+        status: resp.status,
+        latencyMs,
+        ok: resp.ok,
+        preview: text.length > 420 ? `${text.slice(0, 420)}...` : text,
+      });
+    } catch (err) {
+      setEndpointResult({
+        id,
+        status: 0,
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+        ok: false,
+        preview: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setTestingEndpoint(null);
+    }
+  };
+
   const activeCode =
     codeTab === "gnolang"
       ? consumerSnippet
@@ -190,7 +354,9 @@ const { txHash } = await oracle.executeWithPullViaAdena({
       ? sdkSnippet
       : codeTab === "deploy"
       ? deploySnippet
-      : pushSnippet;
+      : codeTab === "push"
+      ? pushSnippet
+      : "";
 
   const fetchRender = async (argPath: string) => {
     setLoadingRender(true);
@@ -289,16 +455,18 @@ const { txHash } = await oracle.executeWithPullViaAdena({
               <Code2 size={16} color="var(--indigo)" />
               {devCopy.integrationTitle}
             </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={async () => {
-                const ok = await copyToClipboard(activeCode);
-                onNotify(ok ? "info" : "error", ok ? "Copied snippet" : "Copy failed");
-              }}
-            >
-              <Copy size={12} /> Copy
-            </button>
+            {codeTab !== "api" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  const ok = await copyToClipboard(activeCode);
+                  onNotify(ok ? "info" : "error", ok ? "Copied snippet" : "Copy failed");
+                }}
+              >
+                <Copy size={12} /> Copy
+              </button>
+            )}
           </div>
 
           <div style={{ marginBottom: 12 }}>
@@ -311,6 +479,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
                 { id: "gnolang" as CodeTab, label: "Gnolang", icon: <Code2 size={13} /> },
                 { id: "perps" as CodeTab, label: "Perps v2", icon: <Zap size={13} /> },
                 { id: "sdk" as CodeTab, label: "TS Pull-SDK", icon: <Package size={13} /> },
+                { id: "api" as CodeTab, label: "API Ref", icon: <Globe size={13} /> },
                 { id: "deploy" as CodeTab, label: "Deploy", icon: <Rocket size={13} /> },
                 { id: "push" as CodeTab, label: "Live Pusher", icon: <Terminal size={13} /> },
               ]}
@@ -338,7 +507,74 @@ const { txHash } = await oracle.executeWithPullViaAdena({
             </div>
           )}
 
-          <div className="codebox">{activeCode}</div>
+          {codeTab === "api" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Method</th>
+                      <th>Endpoint & Notes</th>
+                      <th style={{ textAlign: "right" }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {apiEndpoints.map((ep) => {
+                      const canFetchTest =
+                        ep.id === "pull-health" ||
+                        ep.id === "bolt-health" ||
+                        ep.id === "bolt-ticks-at";
+                      return (
+                        <tr key={ep.id}>
+                          <td>
+                            <span className="badge badge-brand mono">{ep.method}</span>
+                          </td>
+                          <td>
+                            <div className="mono small" style={{ color: "var(--brand-light)", wordBreak: "break-all" }}>
+                              {ep.url}
+                            </div>
+                            <div className="muted small">{ep.note}</div>
+                          </td>
+                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                            <div className="row-gap" style={{ justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                title="Copy endpoint URL"
+                                onClick={async () => {
+                                  const ok = await copyToClipboard(ep.url);
+                                  onNotify(ok ? "info" : "error", ok ? "Copied endpoint URL" : "Copy failed");
+                                }}
+                              >
+                                <Copy size={12} />
+                              </button>
+                              {canFetchTest && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  disabled={testingEndpoint === ep.id}
+                                  onClick={() => void testApiEndpoint(ep.id, ep.url)}
+                                >
+                                  <Play size={11} /> {testingEndpoint === ep.id ? "..." : "Test"}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {endpointResult && (
+                <div className="codebox" style={{ minHeight: 90 }}>
+                  {`# ${endpointResult.id} -> HTTP ${endpointResult.status} (${endpointResult.latencyMs}ms)\n${endpointResult.preview}`}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="codebox">{activeCode}</div>
+          )}
         </div>
 
         <div className="card">
@@ -390,6 +626,58 @@ const { txHash } = await oracle.executeWithPullViaAdena({
             {renderOutput || "Click `:root`, `:signers`, or `:feed/GNOT/USD` to query live Markdown rendered directly by GnoVM."}
           </div>
         </div>
+      </div>
+
+      {/* Collapsible On-Chain Error & Panic Reference */}
+      <div className="card">
+        <div
+          className="card-header"
+          style={{ marginBottom: errorsExpanded ? 12 : 0, cursor: "pointer" }}
+          onClick={() => setErrorsExpanded((prev) => !prev)}
+        >
+          <div className="card-title">
+            <AlertTriangle size={16} color="var(--amber)" />
+            On-Chain Error & Panic Reference (`oracle_v2` / `bolt_v2`)
+          </div>
+          <button type="button" className="btn btn-sm">
+            {errorsExpanded ? "Hide" : "Show ({0})".replace("{0}", String(ONCHAIN_ERROR_REF.length))}
+            <ChevronDown
+              size={13}
+              style={{
+                transform: errorsExpanded ? "rotate(180deg)" : "rotate(0deg)",
+                transition: "transform 0.2s ease",
+              }}
+            />
+          </button>
+        </div>
+        {errorsExpanded && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Error / Panic</th>
+                  <th>Realm</th>
+                  <th>Cause</th>
+                  <th>Resolution</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ONCHAIN_ERROR_REF.map((item) => (
+                  <tr key={item.code}>
+                    <td className="mono small" style={{ color: "var(--brand-light)", fontWeight: 600 }}>
+                      {item.code}
+                    </td>
+                    <td>
+                      <span className="badge badge-ok mono">{item.realm}</span>
+                    </td>
+                    <td className="small">{item.cause}</td>
+                    <td className="small muted">{item.fix}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

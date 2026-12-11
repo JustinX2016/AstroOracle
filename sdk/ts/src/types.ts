@@ -1,6 +1,8 @@
 export interface AstroOracleConfig {
   chainId: string;
   rpcUrl: string;
+  /** Optional ordered failover RPC endpoints used when `rpcUrl` is unreachable or returns HTTP errors. */
+  rpcUrls?: string[];
   oracleRealm: string;
   vaultRealm?: string;
   boltRealm?: string;
@@ -10,6 +12,10 @@ export interface AstroOracleConfig {
   boltUrl?: string;
   porUrl?: string;
   requestTimeoutMs?: number;
+  /** Maximum retries on transient network / 429 / 5xx errors for read requests (default: 2). */
+  maxRetries?: number;
+  /** Initial backoff delay in ms between retries (default: 150). */
+  retryDelayMs?: number;
 }
 
 export interface SignedObservation {
@@ -48,6 +54,9 @@ export interface OnChainFeed {
   decimals: number;
   heartbeat_sec: number;
   max_deviation_bps: number;
+  max_deviation_ceiling_bps?: number;
+  deviation_step_bps_per_hour?: number;
+  effective_max_deviation_bps?: number;
   max_publish_age_sec: number;
   max_future_skew_sec: number;
   max_spread_sec: number;
@@ -108,6 +117,8 @@ export interface VaultState {
 }
 
 export interface PullOptions {
+  /** Appends `?fresh=1` to bypass short edge cache (subject to per-IP 3000ms cooldown). */
+  fresh?: boolean;
   /** Maximum allowed observation age in seconds (default: 60). Set <= 0 to skip client age check. */
   maxAgeSec?: number;
   /** Minimum number of signers required (default: bundle.threshold). */
@@ -224,8 +235,9 @@ export interface BoltOrder {
   side: "LONG" | "SHORT";
   size_usd: number;
   leverage_bps: number;
-  ref_price: number;
-  max_slippage_bps: number;
+  acceptable_price?: number;
+  ref_price?: number;
+  max_slippage_bps?: number;
   commit_height: number;
   commit_time: number;
   status: "COMMITTED" | "SETTLED" | "CANCELLED";
@@ -233,7 +245,7 @@ export interface BoltOrder {
   notional_base: number;
   fill_timestamp: number;
   fill_height: number;
-  stream_seq: number;
+  stream_seq?: number;
 }
 
 export interface BoltRealmState {
@@ -241,8 +253,94 @@ export interface BoltRealmState {
   max_settle_window_sec: number;
   max_tick_age_sec: number;
   total_orders: number;
+  active_count?: number;
   settled_count: number;
+  cancelled_count?: number;
+  active_orders?: BoltOrder[];
+  recent_orders?: BoltOrder[];
   orders: BoltOrder[];
+}
+
+export interface SubscribeBoltStreamOptions {
+  onError?: (err: unknown) => void;
+  onOpen?: () => void;
+  onClose?: (ev?: unknown) => void;
+  streamUrl?: string;
+  /** Reconnect WebSocket automatically with exponential backoff on drop/heartbeat timeout (default: true). */
+  autoReconnect?: boolean;
+  initialReconnectDelayMs?: number;
+  maxReconnectDelayMs?: number;
+  /** Optional idle watchdog in ms; closes & triggers reconnect if no tick arrives within window. */
+  heartbeatTimeoutMs?: number;
+}
+
+export interface OnChainPriceResult {
+  ok: boolean;
+  feedId?: string;
+  price?: number;
+  priceBigInt?: bigint;
+  decimals?: number;
+  timestamp?: number;
+  blockHeight?: number;
+  roundId?: number;
+  signerCount?: number;
+  error?: string;
+  latencyMs: number;
+  raw: string;
+}
+
+export interface OnChainTwapResult {
+  ok: boolean;
+  price?: number;
+  priceBigInt?: bigint;
+  error?: string;
+  latencyMs: number;
+  raw: string;
+}
+
+export interface BoltCancelV2Params {
+  caller: string;
+  orderID: string | number | bigint;
+  send?: string;
+  boltRealm?: string;
+}
+
+export interface ForceSyncPriceParams {
+  caller: string;
+  feedID: string;
+  packedObservations: string;
+  send?: string;
+  oracleRealm?: string;
+}
+
+export interface RegisterFeedV2Params {
+  caller: string;
+  feedID: string;
+  decimals: number;
+  heartbeatSec: number | bigint;
+  maxDeviationBps: number | bigint;
+  maxDeviationCeilingBps: number | bigint;
+  deviationStepBpsPerHr: number | bigint;
+  maxPublishAgeSec: number | bigint;
+  maxFutureSkewSec: number | bigint;
+  maxSpreadSec: number | bigint;
+  historyCap: number;
+  send?: string;
+  oracleRealm?: string;
+}
+
+export interface UpdateFeedConfigV2Params {
+  caller: string;
+  feedID: string;
+  heartbeatSec: number | bigint;
+  maxDeviationBps: number | bigint;
+  maxDeviationCeilingBps: number | bigint;
+  deviationStepBpsPerHr: number | bigint;
+  maxPublishAgeSec: number | bigint;
+  maxFutureSkewSec: number | bigint;
+  maxSpreadSec: number | bigint;
+  send?: string;
+  oracleRealm?: string;
 }
 
 export interface BoltCommitParams {

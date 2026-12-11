@@ -91,3 +91,31 @@ export function deviationBpsBigInt(oldPrice: bigint, newPrice: bigint): bigint {
   const diff = newPrice >= oldPrice ? newPrice - oldPrice : oldPrice - newPrice;
   return (diff * 10000n) / oldPrice;
 }
+
+/**
+ * Computes directional `acceptablePrice` (scaled 1e8) for `bolt_v2.CommitOrder`:
+ * - `LONG`: `markPrice * (10000 + slippageBps) / 10000` (ceiling fill price)
+ * - `SHORT`: `markPrice * (10000 - slippageBps) / 10000` (floor fill price)
+ */
+export function computeAcceptablePriceBigInt(
+  markPrice: bigint | number | string,
+  side: "LONG" | "SHORT",
+  slippageBps: bigint | number | string
+): bigint {
+  const mark = toBigInt(markPrice);
+  const bps = toBigInt(slippageBps);
+  if (mark <= 0n) {
+    throw new RangeError(`markPrice must be positive, got ${mark}`);
+  }
+  if (bps < 0n || bps >= 10000n) {
+    throw new RangeError(`slippageBps must be within [0, 9999], got ${bps}`);
+  }
+  if (side === "LONG") {
+    return (mark * (10000n + bps)) / 10000n;
+  }
+  const acceptable = (mark * (10000n - bps)) / 10000n;
+  if (acceptable <= 0n) {
+    throw new RangeError(`Computed SHORT acceptablePrice is non-positive for mark=${mark}, slippageBps=${bps}`);
+  }
+  return acceptable;
+}
