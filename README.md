@@ -79,7 +79,7 @@ AstroOracle/
 │   └── r/astrooracle/
 │       ├── oracle_v2/               # Core v2 Oracle realm (time-scaled breaker, ForceSync, TWAPStrict)
 │       ├── bolt_v2/                 # Hardened 2-phase Commit-Reveal realm (directional slippage)
-│       ├── demo_vault_v2/           # Parallel-safe VerifyAndUpdateIfNewer vault (tested locally)
+│       ├── demo_vault_v2/           # Parallel-safe VerifyAndUpdateIfNewer vault (live on onyx-1)
 │       ├── por/                     # Proof of Reserve custodial attestation & mint-guard realm
 │       ├── registry/                # Validator / Signer onboarding registry realm
 │       └── {oracle,bolt,demo_vault}/# Legacy v1 realms (preserved on onyx-1)
@@ -111,7 +111,7 @@ AstroOracle/
 - **Core `oracle_v2` Realm:** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2` ([GnoWeb](https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2))
 - **Astro Bolt v2 Realm:** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2`
 - **Proof of Reserve (`por`) & Registry (`registry`):** Deployed at heights `1705973` / `1705974`
-- **Consumer Vault:** Live `demo_vault` (`1687291`); upgraded `demo_vault_v2` is authored and passing `gno test` locally (`vault_filetest.gno`) and queued for Onyx activation once RPC recovers.
+- **Consumer Vault (`demo_vault_v2`):** `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2` (height `1775746`, enabled `1775755`, TX `/IyCHnkeiRQ3is/gJnF79JUGG5HQ/cq5iFCPBccj1Kk=`, gas `7,926,890`).
 - **Active Quorum:** **4 authorized signers / Threshold 3** (`signer-1`, `signer-2`, `signer-3`, and `AstroTeam` live Windows 24/7 validator via Cloudflare Tunnel).
 - **Round 1 v2 Benchmark:** 5 feeds (`ATOM/USD`, `BTC/USD`, `ETH/USD`, `GNOT/USD`, `USDC/USD`) pushed via `UpdatePricesBatchPacked` at height `1772891`, Gas Used `170,215,719`, TX `AMPkpVf3OCpR7p4oIYJJ/ennoTJ9D/Rnbw4c0KJEMoc=`. See [docs/ONYX_DEPLOYMENT.md](docs/ONYX_DEPLOYMENT.md) for every package/realm height and TX hash.
 

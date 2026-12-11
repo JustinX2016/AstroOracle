@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Header } from "./components/Header";
 import { Sidebar } from "./components/Sidebar";
@@ -15,45 +15,46 @@ import {
   fetchVaultState,
 } from "./lib/gnoRpc";
 import { LOCALE_STORAGE_KEY, readInitialLocale, UI_COPY, type Locale } from "./lib/i18n";
+import { lazyWithRetry } from "./lib/lazyWithRetry";
 import { buildRouteUrl, parseRoute } from "./lib/routing";
 
-const BecomeSignerPage = lazy(() =>
+const BecomeSignerPage = lazyWithRetry(() =>
   import("./components/BecomeSignerPage").then((m) => ({ default: m.BecomeSignerPage }))
 );
-const BoltStreamsView = lazy(() =>
+const BoltStreamsView = lazyWithRetry(() =>
   import("./components/BoltStreamsView").then((m) => ({ default: m.BoltStreamsView }))
 );
-const ConfigModal = lazy(() =>
+const ConfigModal = lazyWithRetry(() =>
   import("./components/ConfigModal").then((m) => ({ default: m.ConfigModal }))
 );
-const DeveloperGuide = lazy(() =>
+const DeveloperGuide = lazyWithRetry(() =>
   import("./components/DeveloperGuide").then((m) => ({ default: m.DeveloperGuide }))
 );
-const FeedsDashboard = lazy(() =>
+const FeedsDashboard = lazyWithRetry(() =>
   import("./components/FeedsDashboard").then((m) => ({ default: m.FeedsDashboard }))
 );
-const GovernancePanel = lazy(() =>
+const GovernancePanel = lazyWithRetry(() =>
   import("./components/GovernancePanel").then((m) => ({ default: m.GovernancePanel }))
 );
-const LandingHome = lazy(() =>
+const LandingHome = lazyWithRetry(() =>
   import("./components/LandingHome").then((m) => ({ default: m.LandingHome }))
 );
-const ProductDetailView = lazy(() =>
+const ProductDetailView = lazyWithRetry(() =>
   import("./components/ProductDetailView").then((m) => ({ default: m.ProductDetailView }))
 );
-const ProductsPage = lazy(() =>
+const ProductsPage = lazyWithRetry(() =>
   import("./components/ProductsPage").then((m) => ({ default: m.ProductsPage }))
 );
-const ProofOfReserveView = lazy(() =>
+const ProofOfReserveView = lazyWithRetry(() =>
   import("./components/ProofOfReserveView").then((m) => ({ default: m.ProofOfReserveView }))
 );
-const PullVaultPlayground = lazy(() =>
+const PullVaultPlayground = lazyWithRetry(() =>
   import("./components/PullVaultPlayground").then((m) => ({ default: m.PullVaultPlayground }))
 );
-const RoadmapPage = lazy(() =>
+const RoadmapPage = lazyWithRetry(() =>
   import("./components/RoadmapPage").then((m) => ({ default: m.RoadmapPage }))
 );
-const SignersMonitor = lazy(() =>
+const SignersMonitor = lazyWithRetry(() =>
   import("./components/SignersMonitor").then((m) => ({ default: m.SignersMonitor }))
 );
 import type {
@@ -112,7 +113,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     faucetUrl: "https://onyx.testnets.gno.land/faucet",
     explorerUrl: "https://gnoscan.io",
     oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
+    vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
     boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
     porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
     registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry",
@@ -140,7 +141,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v6";
+const STORAGE_KEY = "astrooracle_network_overrides_v7";
 const THEME_STORAGE_KEY = "astrooracle_theme";
 const ONCHAIN_CACHE_KEY = "astrooracle_last_onchain_v1";
 

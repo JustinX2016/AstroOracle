@@ -225,7 +225,7 @@ export async function fetchVaultState(net: NetworkConfig): Promise<VaultState> {
 export async function fetchBoltState(net: NetworkConfig): Promise<BoltRealmState> {
   const realmPath =
     net.boltRealm ||
-    net.vaultRealm.replace(/\/demo_vault$/, "/bolt_v2") ||
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/bolt_v2") ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2";
   const jsonStr = await qEvalString(net, realmPath, "ExportBoltJSON()");
   const raw = JSON.parse(jsonStr) as Partial<BoltRealmState>;
@@ -265,7 +265,7 @@ export async function fetchBoltState(net: NetworkConfig): Promise<BoltRealmState
 export async function fetchPoRState(net: NetworkConfig): Promise<PoRRealmState> {
   const realmPath =
     net.porRealm ||
-    net.vaultRealm.replace(/\/demo_vault$/, "/por") ||
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/por") ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por";
   const jsonStr = await qEvalString(net, realmPath, "ExportPoRJSON()");
   return JSON.parse(jsonStr) as PoRRealmState;
@@ -274,7 +274,7 @@ export async function fetchPoRState(net: NetworkConfig): Promise<PoRRealmState> 
 export async function fetchRegistryState(net: NetworkConfig): Promise<RegistryRealmState> {
   const realmPath =
     net.registryRealm ||
-    net.vaultRealm.replace(/\/demo_vault$/, "/registry") ||
+    net.vaultRealm.replace(/\/demo_vault(_v2)?$/, "/registry") ||
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
   const jsonStr = await qEvalString(net, realmPath, "ExportApplicationsJSON()");
   return JSON.parse(jsonStr) as RegistryRealmState;

@@ -124,10 +124,10 @@ const LIVE_CONTRACTS = [
     gas: "10,812,690",
   },
   {
-    name: "demo_vault (Consumer Realm)",
-    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault",
-    height: "1,687,291",
-    gas: "7,488,686",
+    name: "demo_vault_v2 (Consumer Realm v2)",
+    path: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
+    height: "1,775,746",
+    gas: "7,926,890",
   },
   {
     name: "types_v2 (Codec, I128 & U128)",
@@ -489,7 +489,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
           {codeTab === "deploy" && (
             <div className="grid-2" style={{ gap: 10 }}>
               <div className="field">
-                <label>Namespace (`g1...`)</label>
+                <label>Namespace (g1...)</label>
                 <input
                   className="input mono"
                   value={namespace}
@@ -497,7 +497,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
                 />
               </div>
               <div className="field">
-                <label>`gnokey` Name</label>
+                <label>gnokey Name</label>
                 <input
                   className="input mono"
                   value={keyName}
@@ -581,7 +581,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
           <div className="card-header">
             <div className="card-title">
               <Terminal size={16} color="var(--emerald)" />
-              Live `vm/qrender` Explorer
+              Live <code>vm/qrender</code> Explorer
             </div>
             <div className="row-gap">
               {["", "signers", "feed/GNOT/USD", "feed/BTC/USD"].map((p) => (
@@ -623,7 +623,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
           )}
 
           <div className="codebox" style={{ minHeight: 195 }}>
-            {renderOutput || "Click `:root`, `:signers`, or `:feed/GNOT/USD` to query live Markdown rendered directly by GnoVM."}
+            {renderOutput || "Click ':root', ':signers', or ':feed/GNOT/USD' to query live Markdown rendered directly by GnoVM."}
           </div>
         </div>
       </div>
@@ -637,7 +637,7 @@ const { txHash } = await oracle.executeWithPullViaAdena({
         >
           <div className="card-title">
             <AlertTriangle size={16} color="var(--amber)" />
-            On-Chain Error & Panic Reference (`oracle_v2` / `bolt_v2`)
+            On-Chain Error &amp; Panic Reference (<code>oracle_v2</code> / <code>bolt_v2</code>)
           </div>
           <button type="button" className="btn btn-sm">
             {errorsExpanded ? "Hide" : "Show ({0})".replace("{0}", String(ONCHAIN_ERROR_REF.length))}

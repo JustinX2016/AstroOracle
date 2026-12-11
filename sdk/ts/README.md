@@ -45,14 +45,12 @@ Link or install from a sibling project (e.g. **AstroDex Perps**):
 | `rpcUrl` | `https://rpc.onyx.testnets.gno.land:443` |
 | `oracleRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2` |
 | `boltRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2` |
-| `vaultRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault` |
+| `vaultRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2` |
 | `porRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por` |
 | `registryRealm` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry` |
 | `aggregatorUrl` | `https://www.astroteam.site/api/pull` |
 | `boltUrl` | `https://www.astroteam.site/api/bolt` |
 | `porUrl` | `https://www.astroteam.site/api/por` |
-
-*(Note: `demo_vault_v2` is authored and tested in `gno/r/astrooracle/demo_vault_v2`, awaiting Onyx RPC availability for live activation.)*
 
 Configure RPC failover and HTTP retry policy at construction time:
 

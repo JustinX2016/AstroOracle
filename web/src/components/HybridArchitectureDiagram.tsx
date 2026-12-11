@@ -105,7 +105,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
     },
     consumers: {
       title: "Onyx DeFi, Perps & RWA Consumers",
-      primitive: "demo_vault · AstroDex Bolt Perps · PoR Mint-Guard",
+      primitive: "demo_vault_v2 · AstroDex Bolt Perps · PoR Mint-Guard",
       description:
         "Read verified prices atomically via GetPriceStrict(), settle 2-phase perp orders without front-running, and enforce >= 100% PoR collateral backing.",
       ctaLabel: "Try Pull Vault",

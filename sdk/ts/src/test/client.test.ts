@@ -482,12 +482,13 @@ test("verifyPriceBundle validates Ed25519 signatures and rejects tampering", asy
   );
 });
 
-test("ONYX_TESTNET_PRESET points at www.astroteam.site and v2 oracle/bolt realms", () => {
+test("ONYX_TESTNET_PRESET points at www.astroteam.site and v2 oracle/bolt/vault realms", () => {
   assert.equal(ONYX_TESTNET_PRESET.aggregatorUrl, "https://www.astroteam.site/api/pull");
   assert.equal(ONYX_TESTNET_PRESET.boltUrl, "https://www.astroteam.site/api/bolt");
   assert.equal(ONYX_TESTNET_PRESET.porUrl, "https://www.astroteam.site/api/por");
   assert(ONYX_TESTNET_PRESET.oracleRealm.endsWith("/oracle_v2"));
   assert(ONYX_TESTNET_PRESET.boltRealm?.endsWith("/bolt_v2"));
+  assert(ONYX_TESTNET_PRESET.vaultRealm?.endsWith("/demo_vault_v2"));
 });
 
 test("SDK v2 features: Bolt state normalization, fresh Pull, 0-gas qeval parsers, retry/failover, builders, and WS stream", async () => {

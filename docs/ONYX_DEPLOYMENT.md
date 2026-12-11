@@ -32,9 +32,9 @@ All core **v2** packages and realms are deployed, enabled, and active under name
 | `bolt_v2` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2` | `1772690` | `1772698` | `CgFJ4YDs76mW38dCzlaSIgWs1bcGOKNOz1rBuVIVNgk=` | `17,561,314` |
 | `por` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por` | `1705973` | — | — | `24,287,273` |
 | `registry` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry` | `1705974` | — | — | `10,812,690` |
-| `demo_vault_v2` | `gno.land/r/astrooracle/demo_vault_v2` (local repo) | _Pending Onyx RPC_ | — | _Verified via `gno test` (`68,299,439` gas)_ | — |
+| `demo_vault_v2` | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2` | `1775746` | `1775755` | `/IyCHnkeiRQ3is/gJnF79JUGG5HQ/cq5iFCPBccj1Kk=` | `7,926,890` |
 
-> **Consumer Vault Note:** Live `vaultRealm` defaults currently point at the active `demo_vault` (`1687291`) because `rpc.onyx.testnets.gno.land` returned `502 Bad Gateway` / timeout during the latest `demo_vault_v2` broadcast attempt. `demo_vault_v2` passes all local GnoVM tests (`gno/r/astrooracle/demo_vault_v2/vault_filetest.gno`) and will replace `demo_vault` once deployed on `onyx-1`.
+> **Consumer Vault v2 Active:** `demo_vault_v2` is live on `onyx-1` (`max_ltv_bps = 7500`), integrating parallel-safe `oracle_v2.VerifyAndUpdateIfNewer` so concurrent DeFi Pull-Oracle transactions never collide with `ErrReplayTimestamp`.
 
 ### Active `oracle_v2` Quorum (`4` Signers / Threshold `3`)
 

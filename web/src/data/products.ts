@@ -638,12 +638,15 @@ export const DEFI_USE_CASES: DeFiUseCase[] = [
       { label: "Vault Pull Gas", value: "30.99M gas" },
       { label: "Vault Storage Delta", value: "76 B" },
     ],
-    codeTitle: "demo_vault.EvaluatePositionWithPull (Live on Onyx)",
-    code: `// Verify M-of-N Pull signatures + evaluate 75% Max LTV atomically
+    codeTitle: "demo_vault_v2.EvaluatePositionWithPull (Live on Onyx)",
+    code: `// Concurrent-safe M-of-N Pull verification + 75% Max LTV check
+var pd types_v2.PriceData
+var err error
 if packedObs != "" {
-    oracle_v2.UpdatePricePacked(cross, feedID, packedObs)
+    pd, err = oracle_v2.VerifyAndUpdateIfNewer(cross, feedID, packedObs, 0, maxAgeSec)
+} else {
+    pd, err = oracle_v2.GetPriceStrict(feedID, maxAgeSec)
 }
-pd, err := oracle_v2.GetPriceStrict(feedID, maxAgeSec)
 if err != nil {
     panic(err)
 }
