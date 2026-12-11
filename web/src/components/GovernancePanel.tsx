@@ -73,6 +73,22 @@ export function GovernancePanel({
   };
 
   const feedArgs = [newFeedId, decimals, heartbeat, maxDev, maxAge, maxSkew, maxSpread, historyCap];
+  const updateFeedArgs = [newFeedId, heartbeat, maxDev, maxAge, maxSkew, maxSpread];
+
+  const [recoverFeedId, setRecoverFeedId] = useState("GNOT/USD");
+  const [recoverBps, setRecoverBps] = useState("2000");
+  const recoverFeed = onChainState?.feeds?.find((f) => f.feed_id === recoverFeedId) ?? null;
+  const buildRecoverArgs = (bps: string) =>
+    recoverFeed
+      ? [
+          recoverFeedId,
+          String(recoverFeed.heartbeat_sec),
+          bps,
+          String(recoverFeed.max_publish_age_sec),
+          String(recoverFeed.max_future_skew_sec),
+          String(recoverFeed.max_spread_sec),
+        ]
+      : [recoverFeedId, "300", bps, "60", "15", "30"];
 
   return (
     <div>
@@ -173,6 +189,18 @@ export function GovernancePanel({
             </button>
             <button type="button" className="btn" onClick={() => void copyCli("RegisterFeed", feedArgs)}>
               <Copy size={13} /> Copy CLI Command
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() =>
+                void onCallOracle("UpdateFeedConfig", updateFeedArgs, `Update ${newFeedId} config`)
+              }
+            >
+              Update Existing Feed (`UpdateFeedConfig`)
+            </button>
+            <button type="button" className="btn" onClick={() => void copyCli("UpdateFeedConfig", updateFeedArgs)}>
+              <Copy size={13} /> Copy Update CLI
             </button>
           </div>
         </div>
@@ -340,6 +368,77 @@ export function GovernancePanel({
                 }
               >
                 Resume {pauseFeedId}
+              </button>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <div className="card-title">
+                <ShieldAlert size={16} color="var(--amber)" />
+                Deviation Breaker Recovery (`UpdateFeedConfig`)
+              </div>
+              {recoverFeed && (
+                <span className="badge badge-info mono">
+                  Current max dev: {recoverFeed.max_deviation_bps} bps
+                </span>
+              )}
+            </div>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              If a feed stayed stale while the market moved more than its max deviation, every new round
+              is rejected. Temporarily widen the limit, wait for the next relayer push, then restore it.
+            </p>
+            <div className="grid-2" style={{ gap: 10 }}>
+              <div className="field">
+                <label>Feed</label>
+                <input
+                  className="input mono"
+                  value={recoverFeedId}
+                  onChange={(e) => setRecoverFeedId(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Temporary Max Deviation (bps)</label>
+                <input
+                  className="input mono"
+                  value={recoverBps}
+                  onChange={(e) => setRecoverBps(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="row-gap" style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() =>
+                  void onCallOracle(
+                    "UpdateFeedConfig",
+                    buildRecoverArgs(recoverBps),
+                    `Widen ${recoverFeedId} breaker to ${recoverBps} bps`
+                  )
+                }
+              >
+                1. Widen to {recoverBps} bps (Adena)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  void onCallOracle(
+                    "UpdateFeedConfig",
+                    buildRecoverArgs("1000"),
+                    `Restore ${recoverFeedId} breaker to 1000 bps`
+                  )
+                }
+              >
+                2. Restore to 1000 bps (Adena)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void copyCli("UpdateFeedConfig", buildRecoverArgs(recoverBps))}
+              >
+                <Copy size={12} /> CLI
               </button>
             </div>
           </div>
