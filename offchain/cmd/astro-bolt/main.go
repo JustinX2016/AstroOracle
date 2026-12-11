@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,12 +29,21 @@ func main() {
 	feedsCSV := flag.String("feeds", envOrDefault("ASTRO_FEEDS", "ATOM/USD,BTC/USD,ETH/USD,GNOT/USD,USDC/USD"), "Comma-separated feed IDs")
 	seedsFile := flag.String("seeds-file", envOrDefault("ASTRO_SIGNER_SEEDS_FILE", ""), "Path to local file containing 64-hex Ed25519 signer seeds (one per line or CSV)")
 	seedsCSV := flag.String("seeds", envOrDefault("ASTRO_SIGNER_SEEDS_HEX", ""), "Comma-separated 64-hex Ed25519 signer seeds")
+	allowedSignersCSV := flag.String("allowed-signers", envOrDefault("ASTRO_BOLT_ALLOWED_SIGNERS", ""), "Comma-separated 64-hex Ed25519 public keys allowed for federated mode")
+	upstreamsCSV := flag.String("upstreams", envOrDefault("ASTRO_BOLT_UPSTREAMS", ""), "Comma-separated Aggregator/Pull-API base URLs for federated collection")
+	thresholdFlag := flag.Int("threshold", envOrDefaultInt("ASTRO_THRESHOLD", 0), "Minimum Ed25519 quorum threshold (0 = auto)")
+	historyTTL := flag.Duration("history-ttl", 5*time.Minute, "In-memory historical tick retention window for /v1/bolt/ticks/at")
+	submitToken := flag.String("submit-token", envOrDefault("ASTRO_BOLT_SUBMIT_TOKEN", ""), "Optional Bearer token required on POST /v1/bolt/observations")
 	interval := flag.Duration("interval", 250*time.Millisecond, "Tick emission interval")
 	useWS := flag.Bool("ws", true, "Enable <1ms upstream CEX WebSocket price streaming")
 	flag.Parse()
 
 	feeds := splitCSV(*feedsCSV)
-	rawSeeds := *seedsCSV
+	allowedSigners := splitCSV(*allowedSignersCSV)
+	upstreams := splitCSV(*upstreamsCSV)
+
+	var keys []ed25519.PrivateKey
+	rawSeeds := strings.TrimSpace(*seedsCSV)
 	if strings.TrimSpace(*seedsFile) != "" {
 		fileBytes, readErr := os.ReadFile(strings.TrimSpace(*seedsFile))
 		if readErr != nil {
@@ -41,31 +51,44 @@ func main() {
 		}
 		rawSeeds = string(fileBytes)
 	}
-	keys, err := parseSignerSeeds(rawSeeds)
-	if err != nil {
-		log.Fatalf("invalid signer seeds: %v", err)
+	if rawSeeds != "" {
+		parsedKeys, err := parseSignerSeeds(rawSeeds)
+		if err != nil {
+			log.Fatalf("invalid signer seeds: %v", err)
+		}
+		keys = parsedKeys
+	}
+	if len(keys) == 0 && len(allowedSigners) == 0 {
+		log.Fatal("missing signer credentials: configure -seeds-file/-seeds or -allowed-signers")
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	var sources []fetcher.PriceSource
-	if *useWS {
-		sources = fetcher.DefaultStreamingSources(ctx, feeds, 4*time.Second)
-	} else {
-		sources = fetcher.DefaultPublicSources(4 * time.Second)
+	var mf *fetcher.MultiFetcher
+	if len(keys) > 0 {
+		var sources []fetcher.PriceSource
+		if *useWS {
+			sources = fetcher.DefaultStreamingSources(ctx, feeds, 4*time.Second)
+		} else {
+			sources = fetcher.DefaultPublicSources(4 * time.Second)
+		}
+		mf = fetcher.NewMultiFetcher(fetcher.DefaultConfig(), sources...)
 	}
-	mf := fetcher.NewMultiFetcher(fetcher.DefaultConfig(), sources...)
 
 	srv, err := bolt.NewServer(bolt.Config{
-		ChainID:     *chainID,
-		RealmPath:   *realmPath,
-		BoltRealm:   *boltRealm,
-		Feeds:       feeds,
-		Interval:    *interval,
-		Threshold:   len(keys),
-		SignerKeys:  keys,
-		MultiSource: mf,
+		ChainID:        *chainID,
+		RealmPath:      *realmPath,
+		BoltRealm:      *boltRealm,
+		Feeds:          feeds,
+		Interval:       *interval,
+		Threshold:      *thresholdFlag,
+		SignerKeys:     keys,
+		AllowedSigners: allowedSigners,
+		UpstreamURLs:   upstreams,
+		HistoryTTL:     *historyTTL,
+		SubmitToken:    strings.TrimSpace(*submitToken),
+		MultiSource:    mf,
 	})
 	if err != nil {
 		log.Fatalf("init astro-bolt: %v", err)
@@ -80,13 +103,14 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("astro-bolt WS/SSE server listening on %s (interval=%s chain=%s feeds=%d)", *listenAddr, *interval, *chainID, len(feeds))
+		log.Printf("astro-bolt WS/SSE server listening on %s (interval=%s chain=%s feeds=%d local_keys=%d allowed=%d upstreams=%d)", *listenAddr, *interval, *chainID, len(feeds), len(keys), len(allowedSigners), len(upstreams))
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("http server error: %v", err)
 		}
 	}()
 
 	<-ctx.Done()
+	srv.Shutdown()
 	shutCtx, sCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	_ = httpSrv.Shutdown(shutCtx)
 	sCancel()
@@ -148,6 +172,15 @@ func splitCSV(raw string) []string {
 func envOrDefault(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
+	}
+	return def
+}
+
+func envOrDefaultInt(k string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }

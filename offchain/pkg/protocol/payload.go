@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -256,4 +257,35 @@ func isLowerHex(s string) bool {
 		}
 	}
 	return true
+}
+
+// MulDiv64 computes floor(a * b / d) without 64-bit intermediate overflow.
+func MulDiv64(a, b, d uint64) (uint64, bool) {
+	if d == 0 {
+		return 0, false
+	}
+	hi, lo := bits.Mul64(a, b)
+	if hi >= d {
+		return ^uint64(0), false
+	}
+	q, _ := bits.Div64(hi, lo, d)
+	return q, true
+}
+
+// DeviationBps computes abs(newPrice - oldPrice) * 10000 / oldPrice using overflow-safe 128-bit math.
+func DeviationBps(oldPrice, newPrice uint64) uint64 {
+	if oldPrice == 0 || oldPrice == newPrice {
+		return 0
+	}
+	var diff uint64
+	if newPrice >= oldPrice {
+		diff = newPrice - oldPrice
+	} else {
+		diff = oldPrice - newPrice
+	}
+	res, ok := MulDiv64(diff, 10000, oldPrice)
+	if !ok {
+		return ^uint64(0)
+	}
+	return res
 }

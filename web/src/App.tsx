@@ -397,7 +397,10 @@ export function App() {
     setActiveNetId(id);
     const target = networks.find((n) => n.id === id);
     if (target && account) {
-      await switchAdenaNetwork(target.chainId);
+      const sw = await switchAdenaNetwork(target.chainId);
+      if (!sw.switched && !sw.unsupported) {
+        notify("info", "Switch Network in Adena", sw.error || `Please switch Adena to ${target.chainId}.`);
+      }
     }
   };
 
@@ -408,9 +411,13 @@ export function App() {
     }
     try {
       const acc = await connectAdena();
-      await switchAdenaNetwork(activeNetwork.chainId);
+      const sw = await switchAdenaNetwork(activeNetwork.chainId);
       setAccount(acc);
-      notify("success", "Adena Connected", `${acc.address} (${activeNetwork.chainId})`);
+      if (!sw.switched && !sw.unsupported) {
+        notify("info", "Adena Connected (Check Network)", `${acc.address} — switch Adena to ${activeNetwork.chainId}`);
+      } else {
+        notify("success", "Adena Connected", `${acc.address} (${activeNetwork.chainId})`);
+      }
     } catch (err) {
       notify("error", "Wallet Connection Failed", err instanceof Error ? err.message : String(err));
     }
@@ -451,7 +458,7 @@ export function App() {
       }
     }
     try {
-      await switchAdenaNetwork(activeNetwork.chainId);
+      await switchAdenaNetwork(activeNetwork.chainId, { strict: true });
       const txHash = await callRealmViaAdena({
         caller: caller.address,
         pkgPath,

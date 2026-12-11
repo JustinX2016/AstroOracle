@@ -1,4 +1,4 @@
-import { metric } from "@vercel/functions";
+import { getCache, metric } from "@vercel/functions";
 import {
   ConfigError,
   getOracleEnvConfig,
@@ -16,6 +16,9 @@ const CORS_HEADERS: Record<string, string> = {
 
 const STREAM_INTERVAL_MS = 2000;
 const STREAM_MAX_CYCLES = 12;
+const BOLT_HISTORY_TTL_SEC = 300;
+const BOLT_HISTORY_MAX_PER_FEED = 64;
+const FRESH_COOLDOWN_MS = 3000;
 
 export interface BoltTickFrame {
   feed_id: string;
@@ -33,6 +36,100 @@ export interface BoltTickFrame {
   quorum_met: boolean;
   observations: SignedObservation[];
   packed_observations: string;
+}
+
+const boltHistoryMem = new Map<string, BoltTickFrame[]>();
+const freshByIp = new Map<string, number>();
+
+function getClientIp(request: Request): string {
+  const xff = request.headers.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("x-real-ip")?.trim() || "anon";
+}
+
+function checkFreshCooldown(request: Request, requestedFresh: boolean): {
+  bypassCache: boolean;
+  throttled: boolean;
+} {
+  if (!requestedFresh) {
+    return { bypassCache: false, throttled: false };
+  }
+  const ip = getClientIp(request);
+  const now = Date.now();
+  const prev = freshByIp.get(ip) ?? 0;
+  if (now - prev < FRESH_COOLDOWN_MS) {
+    return { bypassCache: false, throttled: true };
+  }
+  if (freshByIp.size >= 512 && !freshByIp.has(ip)) {
+    const oldest = freshByIp.keys().next().value;
+    if (oldest) freshByIp.delete(oldest);
+  }
+  freshByIp.set(ip, now);
+  return { bypassCache: true, throttled: false };
+}
+
+function mergeTickHistory(existing: BoltTickFrame[], incoming: BoltTickFrame[], nowSec: number): BoltTickFrame[] {
+  const cutoff = nowSec - BOLT_HISTORY_TTL_SEC;
+  const combined = existing.filter((t) => t.timestamp >= cutoff);
+  for (const frame of incoming) {
+    const last = combined[combined.length - 1];
+    if (
+      !last ||
+      frame.timestamp > last.timestamp ||
+      frame.mark_price !== last.mark_price ||
+      frame.signer_count > last.signer_count
+    ) {
+      combined.push(frame);
+    }
+  }
+  combined.sort((a, b) => a.timestamp - b.timestamp || a.emitted_at_ms - b.emitted_at_ms);
+  return combined.length > BOLT_HISTORY_MAX_PER_FEED
+    ? combined.slice(combined.length - BOLT_HISTORY_MAX_PER_FEED)
+    : combined;
+}
+
+async function recordBoltTick(tick: BoltTickFrame): Promise<void> {
+  const key = tick.feed_id.toUpperCase();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nextLocal = mergeTickHistory(boltHistoryMem.get(key) || [], [tick], nowSec);
+  boltHistoryMem.set(key, nextLocal);
+  try {
+    const cache = getCache({ namespace: "astrooracle-bolt-hist-v1" });
+    const remote = (await cache.get(key)) as BoltTickFrame[] | null;
+    const merged = mergeTickHistory(Array.isArray(remote) ? remote : [], nextLocal, nowSec);
+    boltHistoryMem.set(key, merged);
+    await cache.set(key, merged, { ttl: BOLT_HISTORY_TTL_SEC });
+  } catch {
+    // Non-fatal outside Vercel runtime
+  }
+}
+
+async function lookupBoltTickAfter(
+  feedID: string,
+  afterTs: number,
+  maxTs: number | null
+): Promise<BoltTickFrame | null> {
+  const key = feedID.toUpperCase();
+  let list = boltHistoryMem.get(key) || [];
+  try {
+    const cache = getCache({ namespace: "astrooracle-bolt-hist-v1" });
+    const remote = (await cache.get(key)) as BoltTickFrame[] | null;
+    if (Array.isArray(remote) && remote.length > 0) {
+      list = mergeTickHistory(list, remote, Math.floor(Date.now() / 1000));
+      boltHistoryMem.set(key, list);
+    }
+  } catch {
+    // Non-fatal outside Vercel runtime
+  }
+  for (const tk of list) {
+    if (tk.timestamp <= afterTs) continue;
+    if (maxTs !== null && tk.timestamp > maxTs) continue;
+    return tk;
+  }
+  return null;
 }
 
 function getBoltRealmPath(): string {
@@ -65,6 +162,7 @@ function resolveSubRoute(request: Request): string {
 function normalizeMetricRoute(route: string): string {
   if (!route || route === "health") return "health";
   if (route === "v1/ticks") return "v1/ticks";
+  if (route === "v1/ticks/at") return "v1/ticks/at";
   if (route.startsWith("v1/ticks/")) return "v1/ticks/:feed";
   if (route === "v1/stream") return "v1/stream";
   return "other";
@@ -84,7 +182,7 @@ function bundleToBoltTick(
   fetchLatencyMs: number,
   sourcesCount: number
 ): BoltTickFrame {
-  const halfSpread = Math.floor((bundle.median_price * 2) / 10000);
+  const halfSpread = Number((BigInt(bundle.median_price) * 2n) / 10000n);
   const bidPrice = Math.max(1, bundle.median_price - halfSpread);
   const askPrice = bundle.median_price + halfSpread;
   return {
@@ -127,7 +225,8 @@ export async function GET(request: Request): Promise<Response> {
   const route = resolveSubRoute(request);
   const metricRoute = normalizeMetricRoute(route);
   const url = new URL(request.url);
-  const bypassCache = url.searchParams.get("fresh") === "1";
+  const { bypassCache, throttled } = checkFreshCooldown(request, url.searchParams.get("fresh") === "1");
+  const extraFreshHeaders: Record<string, string> = throttled ? { "X-Astro-Fresh": "throttled" } : {};
 
   try {
     const cfg = getOracleEnvConfig();
@@ -153,13 +252,15 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     if (route === "v1/ticks") {
+      const filter = parseFeedsFilter(url);
       const fetchStart = performance.now();
       const snapshot = await getSignedPriceSnapshot({ bypassCache });
       const latency = performance.now() - fetchStart;
       const nowMs = Date.now();
-      const ticks = snapshot.feeds.map((b) =>
-        bundleToBoltTick(b, nowMs, latency, snapshot.sources_used[b.feed_id]?.length ?? 0)
-      );
+      const ticks = snapshot.feeds
+        .filter((b) => !filter || filter.has(b.feed_id.toUpperCase()))
+        .map((b) => bundleToBoltTick(b, nowMs, latency, snapshot.sources_used[b.feed_id]?.length ?? 0));
+      await Promise.all(ticks.map((tk) => recordBoltTick(tk)));
       metric("bolt_stream.tick_emitted", 1, { mode: "http", outcome: "success" });
       metric("bolt_stream.duration_ms", performance.now() - startedAt, { route: metricRoute });
       return jsonResponse(
@@ -171,8 +272,58 @@ export async function GET(request: Request): Promise<Response> {
           ticks,
         },
         200,
-        { "Cache-Control": "public, s-maxage=2, stale-while-revalidate=4" }
+        { "Cache-Control": "public, s-maxage=2, stale-while-revalidate=4", ...extraFreshHeaders }
       );
+    }
+
+    if (route === "v1/ticks/at") {
+      const feedID = (url.searchParams.get("feed") || "").trim();
+      if (!feedID || feedID.length > 64 || !/^[A-Za-z0-9/_-]+$/.test(feedID)) {
+        return jsonResponse({ error: "invalid or missing feed parameter" }, 400);
+      }
+      const afterTsRaw = (url.searchParams.get("after_ts") || "").trim();
+      const afterTs = Number(afterTsRaw);
+      if (!/^\d+$/.test(afterTsRaw) || !Number.isSafeInteger(afterTs) || afterTs <= 0) {
+        return jsonResponse({ error: "after_ts must be a positive unix timestamp" }, 400);
+      }
+      let maxTs: number | null = null;
+      const maxTsRaw = (url.searchParams.get("max_ts") || "").trim();
+      if (maxTsRaw !== "") {
+        const parsedMax = Number(maxTsRaw);
+        if (!/^\d+$/.test(maxTsRaw) || !Number.isSafeInteger(parsedMax) || parsedMax <= afterTs) {
+          return jsonResponse({ error: "max_ts must be greater than after_ts" }, 400);
+        }
+        maxTs = parsedMax;
+      }
+
+      let found = await lookupBoltTickAfter(feedID, afterTs, maxTs);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!found && afterTs <= nowSec) {
+        const fetchStart = performance.now();
+        const snapshot = await getSignedPriceSnapshot({ bypassCache });
+        const latency = performance.now() - fetchStart;
+        const nowMs = Date.now();
+        const bundle = snapshot.feeds.find((f) => f.feed_id.toUpperCase() === feedID.toUpperCase());
+        if (bundle) {
+          const tick = bundleToBoltTick(
+            bundle,
+            nowMs,
+            latency,
+            snapshot.sources_used[bundle.feed_id]?.length ?? 0
+          );
+          await recordBoltTick(tick);
+          found = await lookupBoltTickAfter(feedID, afterTs, maxTs);
+        }
+      }
+
+      metric("bolt_stream.duration_ms", performance.now() - startedAt, { route: metricRoute });
+      if (!found) {
+        return jsonResponse({ error: "no tick found after timestamp" }, 404, extraFreshHeaders);
+      }
+      return jsonResponse(found, 200, {
+        "Cache-Control": "public, s-maxage=2, stale-while-revalidate=4",
+        ...extraFreshHeaders,
+      });
     }
 
     if (route.startsWith("v1/ticks/")) {
@@ -195,15 +346,16 @@ export async function GET(request: Request): Promise<Response> {
         latency,
         snapshot.sources_used[bundle.feed_id]?.length ?? 0
       );
+      await recordBoltTick(tick);
       metric("bolt_stream.tick_emitted", 1, { mode: "http", outcome: "success" });
       metric("bolt_stream.duration_ms", performance.now() - startedAt, { route: metricRoute });
       return jsonResponse(tick, 200, {
         "Cache-Control": "public, s-maxage=2, stale-while-revalidate=4",
+        ...extraFreshHeaders,
       });
     }
 
     if (route === "v1/stream") {
-      // Ensure signers are configured before opening stream
       loadSignersFromEnv();
       const filter = parseFeedsFilter(url);
       const encoder = new TextEncoder();
@@ -229,6 +381,7 @@ export async function GET(request: Request): Promise<Response> {
                   latency,
                   snapshot.sources_used[b.feed_id]?.length ?? 0
                 );
+                await recordBoltTick(tick);
                 controller.enqueue(
                   encoder.encode(`event: tick\ndata: ${JSON.stringify(tick)}\n\n`)
                 );

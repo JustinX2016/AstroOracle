@@ -1,3 +1,4 @@
+import { verifyPriceBundle } from "./crypto.js";
 import type {
   AdenaMessage,
   AdenaProvider,
@@ -7,9 +8,12 @@ import type {
   AstroOracleConfig,
   AtomicPullCallParams,
   BoltCommitParams,
+  BoltCommitV2Params,
   BoltRealmState,
   BoltSettleParams,
+  BoltSettleV2Params,
   BoltTickFrame,
+  ExecuteMessagesParams,
   FeedHistoryResponse,
   OnChainState,
   PoRProofBundle,
@@ -18,6 +22,8 @@ import type {
   PullOptions,
   RegistryRealmState,
   VaultState,
+  VerifiedBundleResult,
+  VerifyBundleOptions,
 } from "./types.js";
 
 export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
@@ -36,6 +42,23 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
 const DEFAULT_MAX_AGE_SEC = 60;
 const DEFAULT_GAS_WANTED = 60_000_000;
 const DEFAULT_GAS_FEE = 150_000;
+const VALID_COINS_RE = /^\d+[a-z][a-z0-9/]{1,63}(,\d+[a-z][a-z0-9/]{1,63})*$/;
+
+export function validateSendCoins(send: string | undefined): string {
+  const clean = (send ?? "").trim();
+  if (!clean) return "";
+  if (!VALID_COINS_RE.test(clean)) {
+    throw new Error(`Invalid Gno coin send string: "${send}"`);
+  }
+  return clean;
+}
+
+function escapeDoubleQuotedShellArg(value: string): string {
+  if (/[\0\r\n]/.test(value)) {
+    throw new Error("Shell CLI arguments cannot contain NUL or newline characters");
+  }
+  return value.replace(/[\\"`$]/g, "\\$&");
+}
 
 export class AstroOracleClient {
   readonly config: AstroOracleConfig;
@@ -159,11 +182,50 @@ export class AstroOracleClient {
     return JSON.parse(raw) as BoltRealmState;
   }
 
+  /** Cryptographically verifies a Pull or Bolt bundle against this client's chain/realm domain. */
+  async verifyBundle(
+    bundle: PriceBundle,
+    opts: Omit<VerifyBundleOptions, "chainId" | "realmPath"> = {}
+  ): Promise<VerifiedBundleResult> {
+    return verifyPriceBundle(bundle, {
+      ...opts,
+      chainId: this.config.chainId,
+      realmPath: this.config.oracleRealm,
+    });
+  }
+
   /** Fetches the latest high-frequency signed BoltTickFrame for a single feed. */
   async fetchBoltTick(feedID: string, opts: { fresh?: boolean } = {}): Promise<BoltTickFrame> {
     const base = this.requireBoltUrl();
     const qs = opts.fresh ? "?fresh=1" : "";
     return this.fetchJson<BoltTickFrame>(`${base}/v1/ticks/${encodeURIComponent(feedID)}${qs}`);
+  }
+
+  /** Fetches the earliest cached BoltTickFrame strictly after `afterTs` (Unix seconds). */
+  async fetchBoltTickAfter(
+    feedID: string,
+    afterTs: number,
+    opts: { maxTs?: number } = {}
+  ): Promise<BoltTickFrame> {
+    const cleanFeed = feedID.trim();
+    if (!cleanFeed) {
+      throw new Error("AstroOracleClient: feedID is required");
+    }
+    if (!Number.isSafeInteger(afterTs) || afterTs <= 0) {
+      throw new Error("AstroOracleClient: afterTs must be a positive unix timestamp");
+    }
+    if (opts.maxTs !== undefined && (!Number.isSafeInteger(opts.maxTs) || opts.maxTs <= afterTs)) {
+      throw new Error("AstroOracleClient: maxTs must be greater than afterTs");
+    }
+    const base = this.requireBoltUrl();
+    const params = new URLSearchParams({
+      feed: cleanFeed,
+      after_ts: String(afterTs),
+    });
+    if (opts.maxTs !== undefined) {
+      params.set("max_ts", String(opts.maxTs));
+    }
+    return this.fetchJson<BoltTickFrame>(`${base}/v1/ticks/at?${params.toString()}`);
   }
 
   /** Fetches the latest BoltTickFrames across all active feeds. */
@@ -266,27 +328,45 @@ export class AstroOracleClient {
     return JSON.parse(json) as RegistryRealmState;
   }
 
+  /** Builds a generic `/vm.m_call` message with optional attached Gno `send` coins. */
+  buildCallMessage(params: {
+    caller: string;
+    pkgPath: string;
+    func: string;
+    args: string[];
+    send?: string;
+  }): AdenaMessage {
+    return {
+      type: "/vm.m_call",
+      value: {
+        caller: params.caller,
+        send: validateSendCoins(params.send),
+        pkg_path: params.pkgPath,
+        func: params.func,
+        args: params.args,
+      },
+    };
+  }
+
   /** Builds an Adena `/vm.m_call` message for `por.UpdateReservePacked`. */
   buildPoRUpdateMessage(params: {
     caller: string;
     reserveID: string;
     packedAttestations: string;
+    send?: string;
     porRealm?: string;
   }): AdenaMessage {
     const pkgPath = params.porRealm ?? this.config.porRealm;
     if (!pkgPath) {
       throw new Error("AstroOracleClient: porRealm is not configured");
     }
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: pkgPath,
-        func: "UpdateReservePacked",
-        args: [params.reserveID, params.packedAttestations],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "UpdateReservePacked",
+      args: [params.reserveID, params.packedAttestations],
+    });
   }
 
   /** Builds an Adena `/vm.m_call` message for `registry.ApplyAsSigner`. */
@@ -298,72 +378,100 @@ export class AstroOracleClient {
     region: string;
     contact: string;
     infraSpec: string;
+    send?: string;
     registryRealm?: string;
   }): AdenaMessage {
     const pkgPath = params.registryRealm ?? this.config.registryRealm;
     if (!pkgPath) {
       throw new Error("AstroOracleClient: registryRealm is not configured");
     }
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: pkgPath,
-        func: "ApplyAsSigner",
-        args: [
-          params.pubKeyHex,
-          params.moniker,
-          params.organization,
-          params.region,
-          params.contact,
-          params.infraSpec,
-        ],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "ApplyAsSigner",
+      args: [
+        params.pubKeyHex,
+        params.moniker,
+        params.organization,
+        params.region,
+        params.contact,
+        params.infraSpec,
+      ],
+    });
   }
 
-  /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder`. */
+  /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt.CommitPerpOrder` (v1). */
   buildBoltCommitMessage(params: BoltCommitParams): AdenaMessage {
     const pkgPath = params.boltRealm ?? this.config.boltRealm;
     if (!pkgPath) {
       throw new Error("AstroOracleClient: boltRealm is not configured");
     }
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: pkgPath,
-        func: "CommitPerpOrder",
-        args: [
-          params.feedID,
-          params.side,
-          String(params.sizeUSD),
-          String(params.leverageBps),
-          String(params.refPrice),
-          String(params.maxSlippageBps),
-        ],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "CommitPerpOrder",
+      args: [
+        params.feedID,
+        params.side,
+        String(params.sizeUSD),
+        String(params.leverageBps),
+        String(params.refPrice),
+        String(params.maxSlippageBps),
+      ],
+    });
   }
 
-  /** Builds an Adena `/vm.m_call` message for Phase 2 `bolt.SettlePerpOrderWithBolt`. */
+  /** Builds an Adena `/vm.m_call` message for Phase 2 `bolt.SettlePerpOrderWithBolt` (v1). */
   buildBoltSettleMessage(params: BoltSettleParams): AdenaMessage {
     const pkgPath = params.boltRealm ?? this.config.boltRealm;
     if (!pkgPath) {
       throw new Error("AstroOracleClient: boltRealm is not configured");
     }
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: pkgPath,
-        func: "SettlePerpOrderWithBolt",
-        args: [String(params.orderID), String(params.streamSeq), params.packedObservations],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "SettlePerpOrderWithBolt",
+      args: [String(params.orderID), String(params.streamSeq), params.packedObservations],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for Phase 1 `bolt_v2.CommitOrder` (directional slippage). */
+  buildBoltV2CommitMessage(params: BoltCommitV2Params): AdenaMessage {
+    const pkgPath = params.boltRealm ?? this.config.boltRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "CommitOrder",
+      args: [
+        params.feedID,
+        params.side,
+        String(params.sizeUSD),
+        String(params.leverageBps),
+        String(params.acceptablePrice),
+      ],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for Phase 2 `bolt_v2.SettleOrder` (parallel-safe, no caller seq). */
+  buildBoltV2SettleMessage(params: BoltSettleV2Params): AdenaMessage {
+    const pkgPath = params.boltRealm ?? this.config.boltRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: boltRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "SettleOrder",
+      args: [String(params.orderID), params.packedObservations],
+    });
   }
 
   /** Evaluates a Gno `vm/qrender` query on the configured oracle realm. */
@@ -383,34 +491,30 @@ export class AstroOracleClient {
     caller: string;
     feedID: string;
     packedObservations: string;
+    send?: string;
   }): AdenaMessage {
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: this.config.oracleRealm,
-        func: "UpdatePricePacked",
-        args: [params.feedID, params.packedObservations],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: this.config.oracleRealm,
+      func: "UpdatePricePacked",
+      args: [params.feedID, params.packedObservations],
+    });
   }
 
   /** Builds an Adena `/vm.m_call` message for `oracle.UpdatePricesBatchPacked`. */
   buildBatchUpdateMessage(params: {
     caller: string;
     packedBatch: string;
+    send?: string;
   }): AdenaMessage {
-    return {
-      type: "/vm.m_call",
-      value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: this.config.oracleRealm,
-        func: "UpdatePricesBatchPacked",
-        args: [params.packedBatch],
-      },
-    };
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: this.config.oracleRealm,
+      func: "UpdatePricesBatchPacked",
+      args: [params.packedBatch],
+    });
   }
 
   /** Builds a consumer realm `/vm.m_call` message attaching packed Pull-Oracle observations. */
@@ -419,17 +523,39 @@ export class AstroOracleClient {
     pkgPath: string;
     func: string;
     args: string[];
+    send?: string;
   }): AdenaMessage {
-    return {
-      type: "/vm.m_call",
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath: params.pkgPath,
+      func: params.func,
+      args: params.args,
+    });
+  }
+
+  /** Executes one or more atomic `/vm.m_call` messages in a single Adena Wallet signature popup. */
+  async executeMessagesViaAdena(
+    params: ExecuteMessagesParams & { adena?: AdenaProvider }
+  ): Promise<string> {
+    if (!params.messages || params.messages.length === 0) {
+      throw new Error("AstroOracleClient: executeMessagesViaAdena requires at least one message");
+    }
+    const adena = resolveAdena(params.adena);
+    await getAdenaAddress(adena, this.config.chainId, params.strictNetwork ?? true);
+    const normalized = params.messages.map((m) => ({
+      ...m,
       value: {
-        caller: params.caller,
-        send: "",
-        pkg_path: params.pkgPath,
-        func: params.func,
-        args: params.args,
+        ...m.value,
+        send: validateSendCoins(m.value.send),
       },
-    };
+    }));
+    return broadcastAdena(adena, {
+      messages: normalized,
+      gasFee: params.gasFee ?? DEFAULT_GAS_FEE,
+      gasWanted: params.gasWanted ?? DEFAULT_GAS_WANTED,
+      memo: params.memo ?? "AstroOracle Batch Call",
+    });
   }
 
   /** Fetches a fresh Pull bundle and submits `oracle.UpdatePricePacked` via Adena Wallet. */
@@ -438,7 +564,7 @@ export class AstroOracleClient {
     opts: PullOptions & { gasFee?: number; gasWanted?: number; memo?: string; adena?: AdenaProvider } = {}
   ): Promise<{ txHash: string; bundle: PriceBundle }> {
     const adena = resolveAdena(opts.adena);
-    const caller = await getAdenaAddress(adena, this.config.chainId);
+    const caller = await getAdenaAddress(adena, this.config.chainId, true);
     const bundle = await this.fetchPullBundle(feedID, opts);
     const msg = this.buildUpdatePriceMessage({
       caller,
@@ -459,7 +585,10 @@ export class AstroOracleClient {
     params: AtomicPullCallParams & { adena?: AdenaProvider }
   ): Promise<{ txHash: string; bundle: PriceBundle }> {
     const adena = resolveAdena(params.adena);
-    const caller = params.caller || (await getAdenaAddress(adena, this.config.chainId));
+    const caller = params.caller || (await getAdenaAddress(adena, this.config.chainId, params.strictNetwork ?? true));
+    if (params.caller) {
+      await getAdenaAddress(adena, this.config.chainId, params.strictNetwork ?? true);
+    }
     const bundle = await this.fetchPullBundle(params.feedID, params.pullOptions);
     const args = params.buildArgs
       ? params.buildArgs(bundle.packed_observations, bundle)
@@ -467,6 +596,7 @@ export class AstroOracleClient {
 
     const msg = this.buildConsumerPullMessage({
       caller,
+      send: params.send,
       pkgPath: params.pkgPath,
       func: params.func,
       args,
@@ -485,6 +615,7 @@ export class AstroOracleClient {
     func: string;
     args: string[];
     pkgPath?: string;
+    send?: string;
     keyName?: string;
     gasFee?: string;
     gasWanted?: string;
@@ -492,18 +623,22 @@ export class AstroOracleClient {
   }): string {
     const parts = [
       "gnokey maketx call",
-      `-pkgpath "${params.pkgPath ?? this.config.oracleRealm}"`,
-      `-func "${params.func}"`,
+      `-pkgpath "${escapeDoubleQuotedShellArg(params.pkgPath ?? this.config.oracleRealm)}"`,
+      `-func "${escapeDoubleQuotedShellArg(params.func)}"`,
     ];
+    const cleanSend = validateSendCoins(params.send);
+    if (cleanSend) {
+      parts.push(`-send "${escapeDoubleQuotedShellArg(cleanSend)}"`);
+    }
     for (const a of params.args) {
-      parts.push(`-args "${a.replace(/"/g, '\\"')}"`);
+      parts.push(`-args "${escapeDoubleQuotedShellArg(a)}"`);
     }
     parts.push(
       `-gas-fee ${params.gasFee ?? "150000ugnot"}`,
       `-gas-wanted ${params.gasWanted ?? "60000000"}`,
       `-max-deposit ${params.maxDeposit ?? "5000000ugnot"}`,
-      `-chainid "${this.config.chainId}"`,
-      `-remote "${this.config.rpcUrl}"`,
+      `-chainid "${escapeDoubleQuotedShellArg(this.config.chainId)}"`,
+      `-remote "${escapeDoubleQuotedShellArg(this.config.rpcUrl)}"`,
       params.keyName ?? "<your-key-name>"
     );
     return parts.join(" ");
@@ -624,12 +759,34 @@ function resolveAdena(override?: AdenaProvider): AdenaProvider {
   return provider;
 }
 
-async function getAdenaAddress(adena: AdenaProvider, chainId: string): Promise<string> {
+async function getAdenaAddress(
+  adena: AdenaProvider,
+  chainId: string,
+  strictNetwork = false
+): Promise<string> {
   if (adena.AddEstablish) {
     await adena.AddEstablish("AstroOracle SDK").catch(() => undefined);
   }
   if (adena.SwitchNetwork) {
-    await adena.SwitchNetwork(chainId).catch(() => undefined);
+    try {
+      const sw = (await adena.SwitchNetwork(chainId)) as
+        | { code?: number; status?: string; message?: string }
+        | undefined;
+      if (
+        strictNetwork &&
+        sw &&
+        sw.code !== undefined &&
+        sw.code !== 0 &&
+        sw.status !== "success" &&
+        !(typeof sw.message === "string" && sw.message.toLowerCase().includes("already"))
+      ) {
+        throw new Error(sw.message || `SwitchNetwork rejected with code ${sw.code}`);
+      }
+    } catch (err) {
+      if (strictNetwork) {
+        throw err instanceof Error ? err : new Error(String(err));
+      }
+    }
   }
   const acc = await adena.GetAccount();
   if (!acc?.data?.address) {

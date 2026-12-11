@@ -1,14 +1,22 @@
 import { GnoJSONRPCProvider, GnoWallet } from "@gnolang/gno-js-client";
 import { TransactionEndpoint } from "@gnolang/tm2-js-client";
-import { metric } from "@vercel/functions";
+import { getCache, metric } from "@vercel/functions";
 import {
+  calcDeviationBpsBigInt,
   fetchOnChainOracleState,
   getOracleEnvConfig,
   getSignedPriceSnapshot,
   normalizeHex,
   packBatch,
+  packObservations,
   type PriceBundle,
+  type SignedObservation,
 } from "./oracle.js";
+
+export interface RelayerRunOptions {
+  executionId?: string;
+  scheduledAt?: Date;
+}
 
 export interface RelayerPushResult {
   status: "success" | "noop" | "skipped";
@@ -20,10 +28,44 @@ export interface RelayerPushResult {
   skippedFeeds?: Array<{ feedId: string; reason: string }>;
 }
 
-function deviationBps(oldPrice: number, newPrice: number): number {
-  if (oldPrice <= 0) return 0;
-  const diff = Math.abs(newPrice - oldPrice);
-  return Math.floor((diff * 10000) / oldPrice);
+const DEFAULT_RELAYER_HEARTBEAT_SEC = 3600;
+const DEFAULT_RELAYER_MIN_DEVIATION_BPS = 50;
+const STALE_SCHEDULE_MAX_MS = 10 * 60 * 1000;
+const EXECUTION_CACHE_TTL_SEC = 3600;
+
+const seenExecutions = new Set<string>();
+
+function medianSortedNumber(sorted: number[]): number {
+  const n = sorted.length;
+  if (n === 0) return 0;
+  return sorted[Math.floor((n - 1) / 2)];
+}
+
+async function hasSeenExecution(executionId: string): Promise<boolean> {
+  if (seenExecutions.has(executionId)) {
+    return true;
+  }
+  try {
+    const cache = getCache({ namespace: "astrooracle-relayer-v1" });
+    const hit = await cache.get(`exec:${executionId}`);
+    return Boolean(hit);
+  } catch {
+    return false;
+  }
+}
+
+async function markSeenExecution(executionId: string): Promise<void> {
+  if (seenExecutions.size >= 128) {
+    const oldest = seenExecutions.values().next().value;
+    if (oldest) seenExecutions.delete(oldest);
+  }
+  seenExecutions.add(executionId);
+  try {
+    const cache = getCache({ namespace: "astrooracle-relayer-v1" });
+    await cache.set(`exec:${executionId}`, { at: Date.now() }, { ttl: EXECUTION_CACHE_TTL_SEC });
+  } catch {
+    // Non-fatal outside Vercel runtime
+  }
 }
 
 async function createRelayerWallet(): Promise<GnoWallet | null> {
@@ -43,9 +85,32 @@ async function createRelayerWallet(): Promise<GnoWallet | null> {
   return null;
 }
 
-export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
+export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise<RelayerPushResult> {
   const startedAt = performance.now();
   const cfg = getOracleEnvConfig();
+
+  if (options?.scheduledAt instanceof Date && Number.isFinite(options.scheduledAt.getTime())) {
+    if (Date.now() - options.scheduledAt.getTime() > STALE_SCHEDULE_MAX_MS) {
+      metric("relayer.heartbeat", 1, { outcome: "skipped" });
+      metric("relayer.duration_ms", performance.now() - startedAt);
+      return {
+        status: "skipped",
+        reason: "stale_schedule_delivery",
+        feedsPushed: [],
+      };
+    }
+  }
+
+  const execId = (options?.executionId || "").trim();
+  if (execId && (await hasSeenExecution(execId))) {
+    metric("relayer.heartbeat", 1, { outcome: "noop" });
+    metric("relayer.duration_ms", performance.now() - startedAt);
+    return {
+      status: "noop",
+      reason: "duplicate_execution_id",
+      feedsPushed: [],
+    };
+  }
 
   const wallet = await createRelayerWallet();
   if (!wallet) {
@@ -61,7 +126,7 @@ export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
 
   try {
     const [snapshot, onChain] = await Promise.all([
-      getSignedPriceSnapshot({ bypassCache: true }),
+      getSignedPriceSnapshot({ bypassCache: true, internal: true }),
       fetchOnChainOracleState(cfg.gnoRpcUrl, cfg.realmPath),
     ]);
 
@@ -75,11 +140,32 @@ export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
       };
     }
 
+    const rawHb = process.env.ASTRO_RELAYER_HEARTBEAT_SEC;
+    const relayerHeartbeatSec =
+      rawHb !== undefined && rawHb.trim() !== ""
+        ? Number.parseInt(rawHb.trim(), 10)
+        : DEFAULT_RELAYER_HEARTBEAT_SEC;
+
+    const rawMinDev = process.env.ASTRO_RELAYER_MIN_DEVIATION_BPS;
+    const parsedMinDev =
+      rawMinDev !== undefined && rawMinDev.trim() !== ""
+        ? Number.parseInt(rawMinDev.trim(), 10)
+        : DEFAULT_RELAYER_MIN_DEVIATION_BPS;
+    const defaultMinDevBps =
+      Number.isFinite(parsedMinDev) && parsedMinDev > 0 ? parsedMinDev : DEFAULT_RELAYER_MIN_DEVIATION_BPS;
+
+    const requiredQuorum = Math.max(1, onChain.threshold || cfg.threshold);
     const onChainMap = new Map(onChain.feeds.map((f) => [f.feed_id.toUpperCase(), f]));
     const eligibleBundles: PriceBundle[] = [];
     const skippedFeeds: Array<{ feedId: string; reason: string }> = [];
+    const nowSec = Math.floor(Date.now() / 1000);
 
     for (const bundle of snapshot.feeds) {
+      const sources = snapshot.sources_used[bundle.feed_id] || [];
+      if (sources.includes("onchain-fallback")) {
+        skippedFeeds.push({ feedId: bundle.feed_id, reason: "onchain_fallback_disallowed" });
+        continue;
+      }
       if (!bundle.quorum_met || bundle.observations.length === 0) {
         skippedFeeds.push({ feedId: bundle.feed_id, reason: "quorum_not_met" });
         continue;
@@ -93,24 +179,82 @@ export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
         skippedFeeds.push({ feedId: bundle.feed_id, reason: "feed_paused" });
         continue;
       }
-      if (bundle.median_timestamp <= onChainFeed.timestamp) {
-        skippedFeeds.push({ feedId: bundle.feed_id, reason: "replay_timestamp_not_newer" });
+
+      // Deduplicate by signer pubkey keeping the freshest timestamp > onChainFeed.timestamp
+      // so oracle.UpdatePrice's verified.MinTimestamp > latest.Timestamp check always passes.
+      const freshestByPub = new Map<string, SignedObservation>();
+      for (const obs of bundle.observations) {
+        if (onChainFeed.has_price && obs.timestamp <= onChainFeed.timestamp) {
+          continue;
+        }
+        const pub = normalizeHex(obs.pub_key_hex);
+        const prev = freshestByPub.get(pub);
+        if (!prev || obs.timestamp > prev.timestamp) {
+          freshestByPub.set(pub, { ...obs, pub_key_hex: pub, signature_hex: normalizeHex(obs.signature_hex) });
+        }
+      }
+
+      const freshObs = Array.from(freshestByPub.values());
+      if (freshObs.length < requiredQuorum) {
+        skippedFeeds.push({
+          feedId: bundle.feed_id,
+          reason: "insufficient_fresh_observations_gt_onchain_ts",
+        });
         continue;
       }
-      if (onChainFeed.has_price && onChainFeed.price > 0 && onChainFeed.max_deviation_bps > 0) {
-        const dev = deviationBps(onChainFeed.price, bundle.median_price);
-        if (dev > onChainFeed.max_deviation_bps) {
+
+      // Trim to exact M freshest signatures to cut ~25% batch verification gas.
+      freshObs.sort((a, b) =>
+        b.timestamp !== a.timestamp ? b.timestamp - a.timestamp : a.pub_key_hex.localeCompare(b.pub_key_hex)
+      );
+      const selectedObs = freshObs.slice(0, requiredQuorum);
+      selectedObs.sort((a, b) => a.pub_key_hex.localeCompare(b.pub_key_hex));
+
+      const selectedPrice = medianSortedNumber(selectedObs.map((o) => o.price).sort((a, b) => a - b));
+      const selectedTs = medianSortedNumber(selectedObs.map((o) => o.timestamp).sort((a, b) => a - b));
+
+      if (onChainFeed.has_price && onChainFeed.price > 0) {
+        const dev = calcDeviationBpsBigInt(onChainFeed.price, selectedPrice);
+        if (onChainFeed.max_deviation_bps > 0 && dev > onChainFeed.max_deviation_bps) {
           skippedFeeds.push({
             feedId: bundle.feed_id,
             reason: `circuit_breaker_deviation_${dev}_gt_${onChainFeed.max_deviation_bps}`,
           });
           continue;
         }
+
+        const ageSec = nowSec - onChainFeed.timestamp;
+        const effectiveHb =
+          Number.isFinite(relayerHeartbeatSec) && relayerHeartbeatSec > 0
+            ? relayerHeartbeatSec
+            : onChainFeed.heartbeat_sec;
+        const minDev = bundle.feed_id.toUpperCase().startsWith("USDC/")
+          ? Math.min(defaultMinDevBps, 20)
+          : defaultMinDevBps;
+
+        if (ageSec < effectiveHb && dev < minDev) {
+          skippedFeeds.push({
+            feedId: bundle.feed_id,
+            reason: `within_gate_age_${ageSec}s_dev_${dev}bps`,
+          });
+          continue;
+        }
       }
-      eligibleBundles.push(bundle);
+
+      eligibleBundles.push({
+        ...bundle,
+        median_price: selectedPrice,
+        median_timestamp: selectedTs,
+        signer_count: selectedObs.length,
+        observations: selectedObs,
+        packed_observations: packObservations(selectedObs),
+      });
     }
 
     if (eligibleBundles.length === 0) {
+      if (execId) {
+        await markSeenExecution(execId);
+      }
       console.log("[relayer] relayer_noop:", JSON.stringify(skippedFeeds));
       metric("relayer.heartbeat", 1, { outcome: "noop" });
       metric("relayer.duration_ms", performance.now() - startedAt);
@@ -157,6 +301,10 @@ export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
       );
     }
 
+    if (execId) {
+      await markSeenExecution(execId);
+    }
+
     const pushedIds = eligibleBundles.map((b) => b.feed_id);
     console.log(
       `[relayer] committed batch tx=${res.hash} height=${res.height} gasUsed=${res.deliver_tx?.GasUsed} feeds=${pushedIds.join(",")}`
@@ -164,6 +312,8 @@ export async function runOnyxHeartbeatPush(): Promise<RelayerPushResult> {
 
     metric("relayer.heartbeat", 1, { outcome: "success" });
     metric("relayer.feeds_pushed", pushedIds.length);
+    metric("relayer.gas_wanted", Number(gasWanted));
+    metric("relayer.sigs_submitted", totalObs);
     metric("relayer.duration_ms", performance.now() - startedAt);
 
     return {

@@ -9,6 +9,9 @@ export const POST = handleSchedule(async (metadata) => {
   console.log(
     `[relayer] schedule=${metadata.name} execution=${metadata.executionId} scheduledAt=${metadata.scheduledAt.toISOString()}`
   );
-  const result = await runOnyxHeartbeatPush();
+  const result = await runOnyxHeartbeatPush({
+    executionId: metadata.executionId,
+    scheduledAt: metadata.scheduledAt,
+  });
   console.log("[relayer] result:", JSON.stringify(result));
 });

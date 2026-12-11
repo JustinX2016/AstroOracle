@@ -62,9 +62,6 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
     if (net.rpcUrl) {
       candidates.push(net.rpcUrl.replace(/\/+$/, ""));
     }
-    if (net.proxyRpcPath) {
-      candidates.push(net.proxyRpcPath);
-    }
   }
   return Array.from(new Set(candidates));
 }
@@ -250,4 +247,20 @@ export async function fetchRegistryState(net: NetworkConfig): Promise<RegistryRe
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry";
   const jsonStr = await qEvalString(net, realmPath, "ExportApplicationsJSON()");
   return JSON.parse(jsonStr) as RegistryRealmState;
+}
+
+export async function fetchAccountUgnotBalance(
+  net: NetworkConfig,
+  addr: string
+): Promise<bigint | null> {
+  const clean = addr.trim();
+  if (!/^g1[a-z0-9]{20,60}$/.test(clean)) {
+    return null;
+  }
+  const raw = await abciQuery(net, `bank/balances/${clean}`, "");
+  const match = raw.match(/(\d+)ugnot/);
+  if (!match) {
+    return null;
+  }
+  return BigInt(match[1]);
 }

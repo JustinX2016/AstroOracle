@@ -18,6 +18,7 @@ const CACHEABLE_RPC_METHODS = new Set(["status", "abci_query"]);
 const MAX_RPC_BODY_BYTES = 1 << 20;
 const RPC_FRESH_TTL_SEC = 5;
 const RPC_STALE_TTL_SEC = 21600; // 6 hours stale-if-error fallback
+const FRESH_COOLDOWN_MS = 3000;
 
 interface CachedRpcEntry {
   body: string;
@@ -25,6 +26,38 @@ interface CachedRpcEntry {
 }
 
 const memRpcCache = new Map<string, CachedRpcEntry>();
+const freshByIp = new Map<string, number>();
+
+function getClientIp(request: Request): string {
+  const xff = request.headers.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return realIp || "anon";
+}
+
+function checkFreshCooldown(request: Request, requestedFresh: boolean): {
+  bypassCache: boolean;
+  throttled: boolean;
+} {
+  if (!requestedFresh) {
+    return { bypassCache: false, throttled: false };
+  }
+  const ip = getClientIp(request);
+  const now = Date.now();
+  const prev = freshByIp.get(ip) ?? 0;
+  if (now - prev < FRESH_COOLDOWN_MS) {
+    return { bypassCache: false, throttled: true };
+  }
+  if (freshByIp.size >= 512 && !freshByIp.has(ip)) {
+    const oldest = freshByIp.keys().next().value;
+    if (oldest) freshByIp.delete(oldest);
+  }
+  freshByIp.set(ip, now);
+  return { bypassCache: true, throttled: false };
+}
 
 function storeMemRpcCache(key: string, body: string): void {
   if (memRpcCache.size >= 64 && !memRpcCache.has(key)) {
@@ -114,7 +147,8 @@ export async function GET(request: Request): Promise<Response> {
   const route = resolveSubRoute(request);
   const metricRoute = normalizeMetricRoute(route);
   const url = new URL(request.url);
-  const bypassCache = url.searchParams.get("fresh") === "1";
+  const { bypassCache, throttled } = checkFreshCooldown(request, url.searchParams.get("fresh") === "1");
+  const extraFreshHeaders: Record<string, string> = throttled ? { "X-Astro-Fresh": "throttled" } : {};
 
   try {
     const cfg = getOracleEnvConfig();
@@ -168,7 +202,7 @@ export async function GET(request: Request): Promise<Response> {
           feeds: snapshot.feeds,
         },
         200,
-        { "Cache-Control": "public, s-maxage=4, stale-while-revalidate=6" }
+        { "Cache-Control": "public, s-maxage=4, stale-while-revalidate=6", ...extraFreshHeaders }
       );
     }
 
@@ -192,6 +226,7 @@ export async function GET(request: Request): Promise<Response> {
       metric("pull_api.duration_ms", performance.now() - startedAt, { route: metricRoute });
       return jsonResponse(bundle, 200, {
         "Cache-Control": "public, s-maxage=4, stale-while-revalidate=6",
+        ...extraFreshHeaders,
       });
     }
 
@@ -264,20 +299,47 @@ export async function POST(request: Request): Promise<Response> {
       return jsonResponse({ error: "invalid request body size" }, 400);
     }
 
-    let parsed: { method?: unknown };
+    let parsed: { id?: unknown; method?: unknown; params?: unknown };
     try {
-      parsed = JSON.parse(rawBuf.toString("utf8")) as { method?: unknown };
+      parsed = JSON.parse(rawBuf.toString("utf8")) as { id?: unknown; method?: unknown; params?: unknown };
     } catch {
       return jsonResponse({ error: "invalid json-rpc payload" }, 400);
+    }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return jsonResponse({ error: "invalid json-rpc object" }, 400);
     }
 
     if (typeof parsed.method !== "string" || !ALLOWED_RPC_METHODS.has(parsed.method)) {
       return jsonResponse({ error: "disallowed json-rpc method" }, 403);
     }
 
+    const safeId = parsed.id === undefined ? 1 : parsed.id;
+    const validId =
+      safeId === null ||
+      typeof safeId === "string" ||
+      (typeof safeId === "number" && Number.isFinite(safeId));
+    if (!validId) {
+      return jsonResponse({ error: "invalid json-rpc id" }, 400);
+    }
+
+    if (
+      parsed.params !== undefined &&
+      (parsed.params === null || typeof parsed.params !== "object" || Array.isArray(parsed.params))
+    ) {
+      return jsonResponse({ error: "invalid json-rpc params" }, 400);
+    }
+
+    const cleanBody = JSON.stringify({
+      jsonrpc: "2.0",
+      id: safeId,
+      method: parsed.method,
+      ...(parsed.params !== undefined ? { params: parsed.params } : {}),
+    });
+
     const isCacheable = CACHEABLE_RPC_METHODS.has(parsed.method);
     const rpcCacheKey = isCacheable
-      ? crypto.createHash("sha256").update(rawBuf).digest("hex")
+      ? crypto.createHash("sha256").update(cleanBody, "utf8").digest("hex")
       : "";
 
     if (isCacheable) {
@@ -313,7 +375,7 @@ export async function POST(request: Request): Promise<Response> {
       const upstream = await fetch(`${cfg.gnoRpcUrl}/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: rawBuf,
+        body: cleanBody,
         signal: AbortSignal.timeout(8500),
       });
 

@@ -334,7 +334,7 @@ func RenderUSDValue(gnotAmountUgnot uint64) uint64 {
         title: "Read Live On-Chain Feeds & Historical Rounds via ABCI",
         description:
           "Query exported RingBuffer rounds and live feed configurations directly from Gno.land Onyx RPC using zero-dependency @astrooracle/sdk.",
-        prerequisites: ["Onyx RPC reachable or proxy enabled (/api/onyx-rpc)"],
+        prerequisites: ["Onyx RPC reachable or edge Pull-API proxy enabled (/api/pull/v1/rpc)"],
         buildCode: () => `import { AstroOracleClient } from "@astrooracle/sdk";
 
 const astro = AstroOracleClient.forOnyx();

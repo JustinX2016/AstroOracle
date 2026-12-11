@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -145,5 +146,59 @@ func TestExchangeWSMessageParsers(t *testing.T) {
 	bybit.URL([]string{"ATOM/USD"})
 	if feed, p, ok := bybit.ParseMessage([]byte(`{"topic":"tickers.ATOMUSDT","data":{"symbol":"ATOMUSDT","lastPrice":"1.075"}}`)); !ok || feed != "ATOM/USD" || p != 1.075 {
 		t.Fatalf("bybit parse mismatch: %s %v %v", feed, p, ok)
+	}
+}
+
+func TestWSConnectAndConsumeNoGoroutineLeakOnDisconnect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Sec-WebSocket-Key")
+		hj, ok := w.(http.Hijacker)
+		if !ok || key == "" {
+			http.Error(w, "bad ws", http.StatusBadRequest)
+			return
+		}
+		conn, rw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		sum := sha1.Sum([]byte(key + wsGUID))
+		accept := base64.StdEncoding.EncodeToString(sum[:])
+		_, _ = fmt.Fprintf(rw,
+			"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
+			accept,
+		)
+		_ = rw.Flush()
+		_ = conn.Close()
+	}))
+	defer srv.Close()
+
+	wsURL := "ws://" + strings.TrimPrefix(srv.URL, "http://")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	src := &WSPriceSource{
+		adapter:  NewBinanceWSAdapter(wsURL),
+		feeds:    []string{"BTC/USD"},
+		fallback: &countingFallback{price: 50000},
+		maxStale: 5 * time.Second,
+		nowFn:    time.Now,
+		quotes:   make(map[string]wsQuote),
+	}
+
+	// Warm up one cycle, then measure goroutine stability across many reconnects.
+	_ = src.connectAndConsume(ctx, wsURL)
+	runtime.GC()
+	time.Sleep(20 * time.Millisecond)
+	baseline := runtime.NumGoroutine()
+
+	for i := 0; i < 20; i++ {
+		_ = src.connectAndConsume(ctx, wsURL)
+	}
+	runtime.GC()
+	time.Sleep(30 * time.Millisecond)
+	after := runtime.NumGoroutine()
+
+	if after > baseline+2 {
+		t.Fatalf("goroutine leak across reconnects: baseline=%d after=%d", baseline, after)
 	}
 }

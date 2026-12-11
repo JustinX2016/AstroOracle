@@ -9,4 +9,9 @@ export interface RelayerPushResult {
   skippedFeeds?: Array<{ feedId: string; reason: string }>;
 }
 
-export declare function runOnyxHeartbeatPush(): Promise<RelayerPushResult>;
+export interface RelayerRunOptions {
+  executionId?: string;
+  scheduledAt?: Date;
+}
+
+export declare function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise<RelayerPushResult>;

@@ -1,4 +1,18 @@
-export { AstroOracleClient, ONYX_TESTNET_PRESET, unwrapGnoStringResult } from "./client.js";
+export { AstroOracleClient, ONYX_TESTNET_PRESET, unwrapGnoStringResult, validateSendCoins } from "./client.js";
+export {
+  DOMAIN_V1,
+  encodeSigningPayload,
+  normalizeHex,
+  verifyObservationSignature,
+  verifyPriceBundle,
+} from "./crypto.js";
+export {
+  deviationBpsBigInt,
+  formatFixedBigInt,
+  mulDivBigInt,
+  parseFixedBigInt,
+  scaleFixedBigInt,
+} from "./math.js";
 export type {
   AdenaDoContractParams,
   AdenaMessage,
@@ -9,10 +23,13 @@ export type {
   AstroOracleConfig,
   AtomicPullCallParams,
   BoltCommitParams,
+  BoltCommitV2Params,
   BoltOrder,
   BoltRealmState,
   BoltSettleParams,
+  BoltSettleV2Params,
   BoltTickFrame,
+  ExecuteMessagesParams,
   FeedHistoryResponse,
   HistoryRound,
   OnChainFeed,
@@ -28,4 +45,6 @@ export type {
   SignedPoRAttestation,
   SignerApplication,
   VaultState,
+  VerifiedBundleResult,
+  VerifyBundleOptions,
 } from "./types.js";

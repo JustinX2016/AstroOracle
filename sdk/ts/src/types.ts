@@ -134,12 +134,23 @@ export interface AdenaDoContractParams {
   memo?: string;
 }
 
+export interface ExecuteMessagesParams {
+  messages: AdenaMessage[];
+  gasFee?: number;
+  gasWanted?: number;
+  memo?: string;
+  /** Enforce Adena SwitchNetwork check before signing (default: true). */
+  strictNetwork?: boolean;
+}
+
 export interface AtomicPullCallParams {
   caller: string;
   pkgPath: string;
   func: string;
   /** Arguments excluding packed observations unless buildArgs is provided. */
   args?: string[];
+  /** Optional Gno coins attached to the `/vm.m_call` message (e.g. `"500000ugnot"`). */
+  send?: string;
   feedID: string;
   pullOptions?: PullOptions;
   /** Custom mapper inserting fetched packed_observations into realm args (defaults to appending packedObservations). */
@@ -147,6 +158,25 @@ export interface AtomicPullCallParams {
   gasFee?: number;
   gasWanted?: number;
   memo?: string;
+  strictNetwork?: boolean;
+}
+
+export interface VerifyBundleOptions extends PullOptions {
+  chainId: string;
+  realmPath: string;
+  expectedFeedId?: string;
+  allowedSigners?: string[];
+  maxFutureSkewSec?: number;
+  maxSpreadSec?: number;
+}
+
+export interface VerifiedBundleResult {
+  feedId: string;
+  validSigners: string[];
+  medianPrice: bigint;
+  medianTimestamp: number;
+  minTimestamp: number;
+  maxTimestamp: number;
 }
 
 export interface AdenaProvider {
@@ -223,6 +253,7 @@ export interface BoltCommitParams {
   leverageBps: string | number;
   refPrice: string | number;
   maxSlippageBps: string | number;
+  send?: string;
   boltRealm?: string;
 }
 
@@ -231,6 +262,26 @@ export interface BoltSettleParams {
   orderID: string | number;
   streamSeq: string | number;
   packedObservations: string;
+  send?: string;
+  boltRealm?: string;
+}
+
+export interface BoltCommitV2Params {
+  caller: string;
+  feedID: string;
+  side: "LONG" | "SHORT";
+  sizeUSD: string | number | bigint;
+  leverageBps: string | number | bigint;
+  acceptablePrice: string | number | bigint;
+  send?: string;
+  boltRealm?: string;
+}
+
+export interface BoltSettleV2Params {
+  caller: string;
+  orderID: string | number | bigint;
+  packedObservations: string;
+  send?: string;
   boltRealm?: string;
 }
 
@@ -250,6 +301,8 @@ export interface PoRProofBundle {
   asset_type: "LST" | "BRIDGED" | "STABLECOIN" | "RWA";
   decimals: number;
   auditor_note?: string;
+  simulated?: boolean;
+  data_source?: string;
   reserves_scaled: number;
   liabilities_scaled: number;
   nav_scaled: number;
@@ -266,6 +319,8 @@ export interface AllPoRProofsResponse {
   chain_id: string;
   por_realm: string;
   registry_realm: string;
+  simulated?: boolean;
+  data_source?: string;
   generated_at: number;
   reserves: PoRProofBundle[];
 }

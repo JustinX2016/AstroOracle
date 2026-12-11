@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { AlertTriangle, Copy, Key, Lock, PlusCircle, Shield, ShieldAlert, UserCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Copy, Fuel, Key, Lock, PlusCircle, Shield, ShieldAlert, UserCheck } from "lucide-react";
 import { buildGnokeyCallCommand } from "../lib/adena";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
+import { fetchAccountUgnotBalance } from "../lib/gnoRpc";
 import { AnimatedTabs } from "./animate-ui";
 import type { AdenaAccount, NetworkConfig, OnChainState } from "../types/oracle";
 
@@ -42,6 +43,44 @@ export function GovernancePanel({
 
   const [newAdmin, setNewAdmin] = useState("");
   const [newGuardian, setNewGuardian] = useState("");
+  const [relayerUgnot, setRelayerUgnot] = useState<bigint | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const gasAddress =
+      (import.meta.env.VITE_RELAYER_ADDRESS as string | undefined)?.trim() ||
+      onChainState?.admin ||
+      "";
+    if (!gasAddress) {
+      setRelayerUgnot(null);
+      return;
+    }
+    fetchAccountUgnotBalance(network, gasAddress)
+      .then((bal) => {
+        if (!cancelled) setRelayerUgnot(bal);
+      })
+      .catch(() => {
+        if (!cancelled) setRelayerUgnot(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [network, onChainState?.admin]);
+
+  const formatGnotBalance = (ugnot: bigint): string => {
+    const whole = ugnot / 1_000_000n;
+    const cents = (ugnot % 1_000_000n) / 10_000n;
+    return `${whole.toString()}.${cents.toString().padStart(2, "0")}`;
+  };
+
+  const relayerBadgeClass =
+    relayerUgnot === null
+      ? ""
+      : relayerUgnot >= 50_000_000n
+      ? "badge-ok"
+      : relayerUgnot >= 15_000_000n
+      ? "badge-warn"
+      : "badge-err";
 
   const isAdmin = Boolean(account?.address && onChainState?.admin === account.address);
   const isGuardian = Boolean(
@@ -108,6 +147,19 @@ export function GovernancePanel({
           <span className={`badge ${isGuardian ? "badge-warn" : ""}`}>
             Guardian: {onChainState?.guardian ? truncateMiddle(onChainState.guardian, 7, 5) : "—"}
           </span>
+          {relayerUgnot !== null && (
+            <span
+              className={`badge ${relayerBadgeClass}`}
+              title={
+                relayerUgnot < 15_000_000n
+                  ? "Relayer GNOT gas balance is low — top up to keep scheduled heartbeats running"
+                  : "Scheduled Onyx heartbeat relayer GNOT balance"
+              }
+            >
+              <Fuel size={12} />
+              Relayer Gas: {formatGnotBalance(relayerUgnot)} GNOT
+            </span>
+          )}
         </div>
       </div>
 

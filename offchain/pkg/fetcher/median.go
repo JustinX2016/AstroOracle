@@ -7,6 +7,8 @@ import (
 	"math"
 	"sort"
 	"sync"
+
+	"github.com/astrooracle/offchain/pkg/protocol"
 )
 
 var (
@@ -112,7 +114,10 @@ func (m *MultiFetcher) FetchMedian(ctx context.Context, feedID string) (uint64, 
 	med := medianUint64(values)
 	if m.cfg.MaxSpreadBps > 0 && len(values) >= 2 && med > 0 {
 		spread := values[len(values)-1] - values[0]
-		spreadBps := (spread * 10000) / med
+		spreadBps, ok := protocol.MulDiv64(spread, 10000, med)
+		if !ok {
+			spreadBps = ^uint64(0)
+		}
 		if spreadBps > m.cfg.MaxSpreadBps {
 			return 0, fmt.Errorf("%w: spread %d bps > max %d bps", ErrOutlierSpread, spreadBps, m.cfg.MaxSpreadBps)
 		}

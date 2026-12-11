@@ -73,16 +73,7 @@ func ShouldPush(rule FeedRule, bundle aggregator.PriceBundle, last LastPushed, h
 }
 
 func deviationBps(oldPrice, newPrice uint64) uint64 {
-	if oldPrice == 0 {
-		return 0
-	}
-	var diff uint64
-	if newPrice >= oldPrice {
-		diff = newPrice - oldPrice
-	} else {
-		diff = oldPrice - newPrice
-	}
-	return (diff * 10000) / oldPrice
+	return protocol.DeviationBps(oldPrice, newPrice)
 }
 
 // FailoverBroadcaster attempts multiple Broadcaster backends (e.g., RPC endpoints) in order.

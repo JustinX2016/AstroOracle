@@ -119,8 +119,11 @@ func (s *WSPriceSource) connectAndConsume(ctx context.Context, wsURL string) err
 	}
 	defer conn.Close()
 
+	connCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	go func() {
-		<-ctx.Done()
+		<-connCtx.Done()
 		_ = conn.Close()
 	}()
 
@@ -135,7 +138,7 @@ func (s *WSPriceSource) connectAndConsume(ctx context.Context, wsURL string) err
 	}
 
 	for {
-		msg, err := conn.ReadText(ctx)
+		msg, err := conn.ReadText(connCtx)
 		if err != nil {
 			return err
 		}

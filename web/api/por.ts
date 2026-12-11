@@ -4,6 +4,7 @@ import {
   ConfigError,
   getOracleEnvConfig,
   loadSignersFromEnv,
+  loadSignersFromHexString,
   type SignerKey,
 } from "./_lib/oracle.js";
 
@@ -162,7 +163,7 @@ function buildReserveProofBundle(
   const reservesScaled = preset.base_reserves_scaled + Math.max(0, wave) * 1000;
   const liabilitiesScaled = preset.base_liabilities_scaled;
   const navScaled = preset.base_nav_scaled;
-  const backingRatioBps = Math.floor((reservesScaled * 10000) / liabilitiesScaled);
+  const backingRatioBps = Number((BigInt(reservesScaled) * 10000n) / BigInt(liabilitiesScaled));
 
   const attestations = signers.map((s, idx) =>
     signPoRAttestation(
@@ -191,6 +192,8 @@ function buildReserveProofBundle(
     asset_type: preset.asset_type,
     decimals: preset.decimals,
     auditor_note: preset.auditor_note,
+    simulated: true,
+    data_source: "synthetic-demo-preset",
     reserves_scaled: reservesScaled,
     liabilities_scaled: liabilitiesScaled,
     nav_scaled: navScaled,
@@ -244,7 +247,11 @@ export async function GET(request: Request): Promise<Response> {
     const cfg = getOracleEnvConfig();
     const porRealm = getPoRRealmPath();
     const registryRealm = getRegistryRealmPath();
-    const signers = loadSignersFromEnv();
+    const rawPorSeeds = (process.env.ASTRO_POR_SIGNER_SEEDS_HEX || "").trim();
+    const isolatedDemoKeys = Boolean(rawPorSeeds);
+    const signers = rawPorSeeds
+      ? loadSignersFromHexString(rawPorSeeds, "ASTRO_POR_SIGNER_SEEDS_HEX")
+      : loadSignersFromEnv();
 
     if (route === "" || route === "health") {
       metric("por_api.duration_ms", performance.now() - startedAt, { route: "health" });
@@ -252,6 +259,9 @@ export async function GET(request: Request): Promise<Response> {
         {
           status: "ok",
           mode: "vercel-por-attestor",
+          simulated: true,
+          data_source: "synthetic-demo-preset",
+          isolated_demo_keys: isolatedDemoKeys,
           chain_id: cfg.chainId,
           realm_path: cfg.realmPath,
           por_realm: porRealm,
@@ -277,6 +287,8 @@ export async function GET(request: Request): Promise<Response> {
           chain_id: cfg.chainId,
           por_realm: porRealm,
           registry_realm: registryRealm,
+          simulated: true,
+          data_source: "synthetic-demo-preset",
           generated_at: nowSec,
           reserves,
         },

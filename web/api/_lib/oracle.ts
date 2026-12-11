@@ -87,6 +87,22 @@ export interface SignedPriceSnapshot {
 }
 
 let ephemeralSnapshot: SignedPriceSnapshot | null = null;
+let inflightSnapshot: Promise<SignedPriceSnapshot> | null = null;
+let lastFreshMs = 0;
+const MIN_FRESH_COOLDOWN_MS = 2000;
+
+export function calcDeviationBpsBigInt(oldPrice: number, newPrice: number): number {
+  if (!Number.isFinite(oldPrice) || !Number.isFinite(newPrice) || oldPrice <= 0 || newPrice <= 0) {
+    return 0;
+  }
+  const oldBig = BigInt(Math.round(oldPrice));
+  const newBig = BigInt(Math.round(newPrice));
+  if (oldBig <= 0n || oldBig === newBig) {
+    return 0;
+  }
+  const diff = oldBig >= newBig ? oldBig - newBig : newBig - oldBig;
+  return Number((diff * 10000n) / oldBig);
+}
 
 export function getOracleEnvConfig(): OracleEnvConfig {
   const chainId = (process.env.ASTRO_CHAIN_ID || "onyx-1").trim();
@@ -133,10 +149,13 @@ export function normalizeHex(raw: string): string {
   return raw.trim().toLowerCase().replace(/^0x/, "");
 }
 
-export function loadSignersFromEnv(): SignerKey[] {
-  const raw = (process.env.ASTRO_SIGNER_SEEDS_HEX || "").trim();
+export function loadSignersFromHexString(
+  rawInput: string,
+  envName = "ASTRO_SIGNER_SEEDS_HEX"
+): SignerKey[] {
+  const raw = rawInput.trim();
   if (!raw) {
-    throw new ConfigError("ASTRO_SIGNER_SEEDS_HEX is not configured");
+    throw new ConfigError(`${envName} is not configured`);
   }
 
   const byPub = new Map<string, SignerKey>();
@@ -147,7 +166,7 @@ export function loadSignersFromEnv(): SignerKey[] {
 
   for (const hex of items) {
     if (!/^[0-9a-f]+$/.test(hex)) {
-      throw new ConfigError("ASTRO_SIGNER_SEEDS_HEX contains non-hex characters");
+      throw new ConfigError(`${envName} contains non-hex characters`);
     }
     if (hex.length !== 64 && hex.length !== 128) {
       throw new ConfigError(`Invalid signer seed/key hex length ${hex.length} (expected 64 or 128)`);
@@ -161,10 +180,14 @@ export function loadSignersFromEnv(): SignerKey[] {
   }
 
   if (byPub.size === 0) {
-    throw new ConfigError("No valid Ed25519 signer keys found in ASTRO_SIGNER_SEEDS_HEX");
+    throw new ConfigError(`No valid Ed25519 signer keys found in ${envName}`);
   }
 
   return Array.from(byPub.values()).sort((a, b) => a.pubKeyHex.localeCompare(b.pubKeyHex));
+}
+
+export function loadSignersFromEnv(): SignerKey[] {
+  return loadSignersFromHexString(process.env.ASTRO_SIGNER_SEEDS_HEX || "", "ASTRO_SIGNER_SEEDS_HEX");
 }
 
 function appendLenPrefixed(str: string): Buffer {
@@ -432,8 +455,7 @@ export async function fetchFeedPriceFromCex(
   const median = medianSorted(prices);
 
   if (prices.length >= 2 && median > 0) {
-    const spread = prices[prices.length - 1] - prices[0];
-    const spreadBps = Math.floor((spread * 10000) / median);
+    const spreadBps = calcDeviationBpsBigInt(median, median + (prices[prices.length - 1] - prices[0]));
     if (spreadBps > 300) {
       return null;
     }
@@ -601,12 +623,18 @@ async function fetchExternalSignerObservations(
 
 export async function getSignedPriceSnapshot(options?: {
   bypassCache?: boolean;
+  internal?: boolean;
 }): Promise<SignedPriceSnapshot> {
   const cfg = getOracleEnvConfig();
   const signers = loadSignersFromEnv();
   const nowSec = Math.floor(Date.now() / 1000);
 
-  if (!options?.bypassCache) {
+  let effectiveBypass = Boolean(options?.bypassCache);
+  if (effectiveBypass && !options?.internal && Date.now() - lastFreshMs < MIN_FRESH_COOLDOWN_MS) {
+    effectiveBypass = false;
+  }
+
+  if (!effectiveBypass) {
     const cached = await readRuntimeCacheSnapshot();
     if (
       cached &&
@@ -619,108 +647,104 @@ export async function getSignedPriceSnapshot(options?: {
     }
   }
 
-  const [cexResults, externalByFeed] = await Promise.all([
-    Promise.all(
-      cfg.feeds.map(async (feedID) => ({
-        feedID,
-        cex: await fetchFeedPriceFromCex(feedID),
-      }))
-    ),
-    fetchExternalSignerObservations(cfg.externalSignerUrls, cfg.chainId, cfg.realmPath),
-  ]);
-
-  const missingFeeds = cexResults.filter((item) => item.cex === null);
-  let onChainFallbackMap: Map<string, OnChainFeedState> | null = null;
-  if (missingFeeds.length > 0) {
-    try {
-      const state = await fetchOnChainOracleState(cfg.gnoRpcUrl, cfg.realmPath);
-      onChainFallbackMap = new Map(state.feeds.map((f) => [f.feed_id.toUpperCase(), f]));
-    } catch {
-      onChainFallbackMap = null;
-    }
+  if (inflightSnapshot !== null) {
+    const shared = await inflightSnapshot;
+    return { ...shared, cache_hit: true };
   }
 
-  const bundles: PriceBundle[] = [];
-  const sourcesUsed: Record<string, string[]> = {};
-  const allSignerPubs = new Set<string>(signers.map((s) => s.pubKeyHex));
+  inflightSnapshot = (async () => {
+    const [cexResults, externalByFeed] = await Promise.all([
+      Promise.all(
+        cfg.feeds.map(async (feedID) => ({
+          feedID,
+          cex: await fetchFeedPriceFromCex(feedID),
+        }))
+      ),
+      fetchExternalSignerObservations(cfg.externalSignerUrls, cfg.chainId, cfg.realmPath),
+    ]);
 
-  for (const { feedID, cex } of cexResults) {
-    let medianPrice: number | null = cex?.price ?? null;
-    let feedSources: string[] = cex?.sources ?? [];
+    const bundles: PriceBundle[] = [];
+    const sourcesUsed: Record<string, string[]> = {};
+    const allSignerPubs = new Set<string>(signers.map((s) => s.pubKeyHex));
 
-    if (medianPrice === null && onChainFallbackMap) {
-      const fallbackFeed = onChainFallbackMap.get(feedID.toUpperCase());
-      if (fallbackFeed && fallbackFeed.has_price && fallbackFeed.price > 0) {
-        medianPrice = fallbackFeed.price;
-        feedSources = ["onchain-fallback"];
+    for (const { feedID, cex } of cexResults) {
+      if (!cex || cex.price <= 0) {
+        console.warn(`[oracle] skipping ${feedID}: insufficient live CEX sources (fail-closed)`);
+        continue;
       }
+      const medianPrice = cex.price;
+      const feedSources = cex.sources;
+      const sampleNowSec = Math.floor(Date.now() / 1000);
+
+      const observations = signers.map((signer) =>
+        signObservation(
+          signer,
+          cfg.chainId,
+          cfg.realmPath,
+          feedID,
+          medianPrice,
+          DEFAULT_DECIMALS,
+          sampleNowSec
+        )
+      );
+      const seenPubs = new Set(observations.map((o) => o.pub_key_hex));
+
+      const externalList = externalByFeed.get(feedID.toUpperCase()) || [];
+      for (const extObs of externalList) {
+        if (seenPubs.has(extObs.pub_key_hex)) continue;
+        if (Math.abs(extObs.timestamp - sampleNowSec) > 20) continue;
+        const devBps = calcDeviationBpsBigInt(medianPrice, extObs.price);
+        if (devBps > 250) continue;
+
+        observations.push(extObs);
+        seenPubs.add(extObs.pub_key_hex);
+        allSignerPubs.add(extObs.pub_key_hex);
+      }
+
+      observations.sort((a, b) => a.pub_key_hex.localeCompare(b.pub_key_hex));
+      const bundleMedianPrice = medianNumber(observations.map((o) => o.price));
+      const bundleMedianTs = medianNumber(observations.map((o) => o.timestamp));
+      const packed = packObservations(observations);
+
+      bundles.push({
+        feed_id: feedID,
+        decimals: DEFAULT_DECIMALS,
+        median_price: bundleMedianPrice,
+        median_timestamp: bundleMedianTs,
+        signer_count: observations.length,
+        threshold: cfg.threshold,
+        quorum_met: observations.length >= cfg.threshold,
+        observations,
+        packed_observations: packed,
+      });
+      sourcesUsed[feedID] = feedSources;
     }
 
-    if (medianPrice === null || medianPrice <= 0) {
-      continue;
+    if (bundles.length === 0) {
+      throw new Error("Unable to fetch any feed price from live CEX sources (fail-closed)");
     }
 
-    const observations = signers.map((signer) =>
-      signObservation(
-        signer,
-        cfg.chainId,
-        cfg.realmPath,
-        feedID,
-        medianPrice,
-        DEFAULT_DECIMALS,
-        nowSec
-      )
-    );
-    const seenPubs = new Set(observations.map((o) => o.pub_key_hex));
+    bundles.sort((a, b) => a.feed_id.localeCompare(b.feed_id));
 
-    const externalList = externalByFeed.get(feedID.toUpperCase()) || [];
-    for (const extObs of externalList) {
-      if (seenPubs.has(extObs.pub_key_hex)) continue;
-      if (Math.abs(extObs.timestamp - nowSec) > 20) continue;
-      const devBps = Math.round((Math.abs(extObs.price - medianPrice) * 10000) / medianPrice);
-      if (devBps > 250) continue;
-
-      observations.push(extObs);
-      seenPubs.add(extObs.pub_key_hex);
-      allSignerPubs.add(extObs.pub_key_hex);
-    }
-
-    observations.sort((a, b) => a.pub_key_hex.localeCompare(b.pub_key_hex));
-    const bundleMedianPrice = medianNumber(observations.map((o) => o.price));
-    const bundleMedianTs = medianNumber(observations.map((o) => o.timestamp));
-    const packed = packObservations(observations);
-
-    bundles.push({
-      feed_id: feedID,
-      decimals: DEFAULT_DECIMALS,
-      median_price: bundleMedianPrice,
-      median_timestamp: bundleMedianTs,
-      signer_count: observations.length,
+    const snapshot: SignedPriceSnapshot = {
+      chain_id: cfg.chainId,
+      realm_path: cfg.realmPath,
       threshold: cfg.threshold,
-      quorum_met: observations.length >= cfg.threshold,
-      observations,
-      packed_observations: packed,
-    });
-    sourcesUsed[feedID] = feedSources;
+      allowed_signers: Array.from(allSignerPubs).sort(),
+      feeds: bundles,
+      generated_at: Math.floor(Date.now() / 1000),
+      sources_used: sourcesUsed,
+      cache_hit: false,
+    };
+
+    await writeRuntimeCacheSnapshot(snapshot);
+    lastFreshMs = Date.now();
+    return snapshot;
+  })();
+
+  try {
+    return await inflightSnapshot;
+  } finally {
+    inflightSnapshot = null;
   }
-
-  if (bundles.length === 0) {
-    throw new Error("Unable to fetch any feed price from CEXs or Onyx on-chain fallback");
-  }
-
-  bundles.sort((a, b) => a.feed_id.localeCompare(b.feed_id));
-
-  const snapshot: SignedPriceSnapshot = {
-    chain_id: cfg.chainId,
-    realm_path: cfg.realmPath,
-    threshold: cfg.threshold,
-    allowed_signers: Array.from(allSignerPubs).sort(),
-    feeds: bundles,
-    generated_at: nowSec,
-    sources_used: sourcesUsed,
-    cache_hit: false,
-  };
-
-  await writeRuntimeCacheSnapshot(snapshot);
-  return snapshot;
 }
