@@ -7,6 +7,7 @@ export interface LocalizedText {
 
 export interface DocSectionMeta {
   id:
+    | "walkthroughs"
     | "quickstart"
     | "contracts"
     | "guides"
@@ -14,6 +15,7 @@ export interface DocSectionMeta {
     | "crypto"
     | "migration"
     | "errors"
+    | "faq"
     | "inspector";
   label: LocalizedText;
 }
@@ -139,6 +141,7 @@ export function pickText(text: LocalizedText, locale: Locale): string {
 }
 
 export const DOCS_SECTIONS: DocSectionMeta[] = [
+  { id: "walkthroughs", label: { en: "Step-by-Step Guides", vi: "Hướng dẫn từng bước" } },
   { id: "quickstart", label: { en: "Quickstart Guide", vi: "Bắt đầu nhanh" } },
   { id: "contracts", label: { en: "Contracts & ABI", vi: "Hợp đồng & ABI" } },
   { id: "guides", label: { en: "Integration Guides", vi: "Hướng dẫn tích hợp" } },
@@ -146,6 +149,7 @@ export const DOCS_SECTIONS: DocSectionMeta[] = [
   { id: "crypto", label: { en: "Crypto & Feed Spec", vi: "Mật mã & Cấu hình Feed" } },
   { id: "migration", label: { en: "Migration v1 -> v2", vi: "Nâng cấp v1 -> v2" } },
   { id: "errors", label: { en: "Errors & Security", vi: "Mã lỗi & Bảo mật" } },
+  { id: "faq", label: { en: "Glossary & FAQ", vi: "Thuật ngữ & Hỏi đáp" } },
   { id: "inspector", label: { en: "Live Render Explorer", vi: "Tra cứu Render()" } },
 ];
 

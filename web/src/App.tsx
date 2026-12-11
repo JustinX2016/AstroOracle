@@ -897,7 +897,12 @@ export function App() {
                     )}
 
                     {activeTab === "developers" && (
-                      <DeveloperGuide network={activeNetwork} locale={locale} onNotify={notify} />
+                      <DeveloperGuide
+                        network={activeNetwork}
+                        locale={locale}
+                        onNotify={notify}
+                        onNavigateTab={(tab) => navigate(tab)}
+                      />
                     )}
                   </motion.div>
                 </AnimatePresence>

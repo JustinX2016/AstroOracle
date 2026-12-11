@@ -1,21 +1,29 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   ArrowRightLeft,
   BookOpen,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Code2,
   Copy,
   ExternalLink,
   FileCode2,
   Globe,
+  HelpCircle,
   KeyRound,
   Layers,
   Play,
   Rocket,
+  RotateCcw,
   Search,
   ShieldCheck,
   Terminal,
+  UserCheck,
+  Wrench,
 } from "lucide-react";
 import {
   ABI_ENTRIES,
@@ -39,15 +47,24 @@ import {
   type CookbookTabId,
   type DocSectionMeta,
 } from "../data/developerDocs";
+import {
+  DEVELOPER_TRACKS,
+  FAQ_ITEMS,
+  GLOSSARY_ITEMS,
+  USER_TRACKS,
+  WALKTHROUGH_UI_COPY,
+  type WalkthroughAudience,
+} from "../data/developerWalkthroughs";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
 import { qRender } from "../lib/gnoRpc";
 import { UI_COPY, type Locale } from "../lib/i18n";
-import type { NetworkConfig } from "../types/oracle";
+import type { ActiveTab, NetworkConfig } from "../types/oracle";
 
 interface DeveloperGuideProps {
   network: NetworkConfig;
   locale?: Locale;
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
+  onNavigateTab?: (tab: ActiveTab) => void;
 }
 
 interface EndpointTestResult {
@@ -60,11 +77,20 @@ interface EndpointTestResult {
 
 type RenderRealmId = "oracle_v2" | "bolt_v2" | "demo_vault_v2" | "por" | "registry";
 
-export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGuideProps) {
+export function DeveloperGuide({
+  network,
+  locale = "en",
+  onNotify,
+  onNavigateTab,
+}: DeveloperGuideProps) {
   const devCopy = UI_COPY[locale].dev;
   const t = DOCS_COPY[locale];
 
-  const [activeSection, setActiveSection] = useState<DocSectionMeta["id"]>("quickstart");
+  const [activeSection, setActiveSection] = useState<DocSectionMeta["id"]>("walkthroughs");
+  const [audience, setAudience] = useState<WalkthroughAudience>("user");
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(USER_TRACKS[0].id);
+  const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [abiRealmFilter, setAbiRealmFilter] = useState<AbiRealmFilter>("all");
   const [abiSearch, setAbiSearch] = useState("");
   const [cookbookTab, setCookbookTab] = useState<CookbookTabId>("gnolang");
@@ -332,6 +358,39 @@ export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGu
     }
   };
 
+  const currentTracks = audience === "user" ? USER_TRACKS : DEVELOPER_TRACKS;
+  const activeTrack =
+    currentTracks.find((tr) => tr.id === selectedTrackId) ?? currentTracks[0];
+  const activeTrackIdx = currentTracks.findIndex((tr) => tr.id === activeTrack.id);
+  const completedCount = activeTrack.steps.filter(
+    (s) => !!completedSteps[`${activeTrack.id}:${s.stepNumber}`]
+  ).length;
+  const prevTrack = activeTrackIdx > 0 ? currentTracks[activeTrackIdx - 1] : null;
+  const nextTrack =
+    activeTrackIdx < currentTracks.length - 1 ? currentTracks[activeTrackIdx + 1] : null;
+
+  const switchAudience = (nextAudience: WalkthroughAudience) => {
+    setAudience(nextAudience);
+    setSelectedTrackId(
+      nextAudience === "user" ? USER_TRACKS[0].id : DEVELOPER_TRACKS[0].id
+    );
+  };
+
+  const toggleWalkthroughStep = (trackId: string, stepNumber: number) => {
+    const key = `${trackId}:${stepNumber}`;
+    setCompletedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const resetTrackSteps = (trackId: string) => {
+    setCompletedSteps((prev) => {
+      const next: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(`${trackId}:`)) next[k] = v;
+      }
+      return next;
+    });
+  };
+
   const quickRenderPaths =
     renderRealm === "oracle_v2"
       ? ["", "signers", "feed/GNOT/USD", "feed/BTC/USD"]
@@ -438,6 +497,265 @@ export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGu
 
         {/* Main Docs Content Column */}
         <div className="docs-main">
+          {/* 0. Interactive Step-by-Step Walkthroughs (Users & Developers) */}
+          <section id="doc-walkthroughs" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="hero-eyebrow" style={{ marginBottom: 6 }}>
+                  {pickText(WALKTHROUGH_UI_COPY.sectionEyebrow, locale)}
+                </div>
+                <div className="card-title">
+                  <Rocket size={17} color="var(--brand-light)" />
+                  {pickText(WALKTHROUGH_UI_COPY.sectionTitle, locale)}
+                </div>
+                <div className="muted small" style={{ marginTop: 4, maxWidth: 740, lineHeight: 1.55 }}>
+                  {pickText(WALKTHROUGH_UI_COPY.sectionLead, locale)}
+                </div>
+              </div>
+              <div className="row-gap">
+                <span className="badge badge-info mono">
+                  {pickText(WALKTHROUGH_UI_COPY.progressLabel, locale)}: {completedCount}/{activeTrack.steps.length}
+                </span>
+                {completedCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => resetTrackSteps(activeTrack.id)}
+                  >
+                    <RotateCcw size={12} />
+                    {pickText(WALKTHROUGH_UI_COPY.resetProgress, locale)}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Audience Selector */}
+            <div className="docs-audience-bar" role="tablist" aria-label="Guide audience">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={audience === "user"}
+                className={`docs-audience-btn ${audience === "user" ? "active" : ""}`}
+                onClick={() => switchAudience("user")}
+              >
+                <span className="docs-audience-icon">
+                  <UserCheck size={17} />
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    {pickText(WALKTHROUGH_UI_COPY.audienceUserLabel, locale)}
+                  </div>
+                  <div className="muted small" style={{ marginTop: 3, lineHeight: 1.45 }}>
+                    {pickText(WALKTHROUGH_UI_COPY.audienceUserHint, locale)}
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={audience === "developer"}
+                className={`docs-audience-btn ${audience === "developer" ? "active" : ""}`}
+                onClick={() => switchAudience("developer")}
+              >
+                <span className="docs-audience-icon">
+                  <Wrench size={17} />
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    {pickText(WALKTHROUGH_UI_COPY.audienceDevLabel, locale)}
+                  </div>
+                  <div className="muted small" style={{ marginTop: 3, lineHeight: 1.45 }}>
+                    {pickText(WALKTHROUGH_UI_COPY.audienceDevHint, locale)}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Track Pills */}
+            <div className="docs-track-grid">
+              {currentTracks.map((tr) => {
+                const doneInTrack = tr.steps.filter(
+                  (s) => !!completedSteps[`${tr.id}:${s.stepNumber}`]
+                ).length;
+                return (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    className={`docs-track-pill ${activeTrack.id === tr.id ? "active" : ""}`}
+                    onClick={() => setSelectedTrackId(tr.id)}
+                  >
+                    <span className="docs-track-badge">{pickText(tr.badge, locale)}</span>
+                    <span>{pickText(tr.title, locale)}</span>
+                    {doneInTrack === tr.steps.length && (
+                      <CheckCircle2 size={14} color="var(--emerald)" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Track Summary */}
+            <div className="docs-walk-header">
+              <div style={{ flex: "1 1 420px" }}>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>
+                  {pickText(activeTrack.title, locale)}
+                </div>
+                <div className="muted small" style={{ marginTop: 4, lineHeight: 1.55 }}>
+                  {pickText(activeTrack.subtitle, locale)}
+                </div>
+                <div className="docs-walk-meta">
+                  <span>
+                    <strong>{pickText(WALKTHROUGH_UI_COPY.durationLabel, locale)}</strong>{" "}
+                    {pickText(activeTrack.duration, locale)}
+                  </span>
+                  <span>
+                    <strong>{pickText(WALKTHROUGH_UI_COPY.prerequisitesLabel, locale)}</strong>{" "}
+                    {pickText(activeTrack.prerequisites, locale)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  if (activeTrack.targetTab === "developers") {
+                    scrollToSection(activeTrack.id === "dev-gnolang" ? "contracts" : "api");
+                  } else {
+                    onNavigateTab?.(activeTrack.targetTab);
+                  }
+                }}
+              >
+                {pickText(activeTrack.targetTabLabel, locale)}
+                <ArrowRight size={13} />
+              </button>
+            </div>
+
+            {/* Step Cards */}
+            <div className="docs-walk-list">
+              {activeTrack.steps.map((step) => {
+                const isDone = !!completedSteps[`${activeTrack.id}:${step.stepNumber}`];
+                return (
+                  <div
+                    key={`${activeTrack.id}-${step.stepNumber}`}
+                    className={`docs-walk-step ${isDone ? "done" : ""}`}
+                  >
+                    <div className="docs-walk-step-top">
+                      <div className="row-gap" style={{ gap: 10 }}>
+                        <span className="docs-step-num">
+                          {String(step.stepNumber).padStart(2, "0")}
+                        </span>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                            {pickText(step.title, locale)}
+                          </div>
+                          <div className="muted small" style={{ marginTop: 2, lineHeight: 1.5 }}>
+                            {pickText(step.summary, locale)}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`docs-walk-check ${isDone ? "checked" : ""}`}
+                        onClick={() => toggleWalkthroughStep(activeTrack.id, step.stepNumber)}
+                      >
+                        <Check size={13} />
+                        <span>
+                          {isDone
+                            ? pickText(WALKTHROUGH_UI_COPY.completedBadge, locale)
+                            : pickText(WALKTHROUGH_UI_COPY.markDone, locale)}
+                        </span>
+                      </button>
+                    </div>
+
+                    <ul className="docs-walk-bullets">
+                      {step.bullets[locale].map((b, bIdx) => (
+                        <li key={bIdx}>{b}</li>
+                      ))}
+                    </ul>
+
+                    {step.code && (
+                      <div style={{ marginBottom: 12 }}>
+                        <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                          <span className="small muted mono">
+                            {step.codeLabel ? pickText(step.codeLabel, locale) : step.codeLanguage || "bash"}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() =>
+                              handleCopy(
+                                step.codeLabel ? pickText(step.codeLabel, locale) : "command",
+                                step.code || ""
+                              )
+                            }
+                          >
+                            <Copy size={12} />
+                            Copy
+                          </button>
+                        </div>
+                        <pre className="code-block" style={{ margin: 0 }}>{step.code}</pre>
+                      </div>
+                    )}
+
+                    <div className="docs-walk-expected">
+                      <strong>{pickText(WALKTHROUGH_UI_COPY.expectedLabel, locale)}</strong>{" "}
+                      {pickText(step.expectedOutcome, locale)}
+                    </div>
+
+                    {step.tip && (
+                      <div className="docs-walk-tip">
+                        <strong>{pickText(WALKTHROUGH_UI_COPY.tipLabel, locale)}</strong>{" "}
+                        {pickText(step.tip, locale)}
+                      </div>
+                    )}
+
+                    {step.ctaTab && onNavigateTab && (
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => onNavigateTab(step.ctaTab!)}
+                        >
+                          {step.ctaLabel
+                            ? pickText(step.ctaLabel, locale)
+                            : pickText(WALKTHROUGH_UI_COPY.openProductBtn, locale)}
+                          <ArrowRight size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Prev / Next Track Controls */}
+            <div className="docs-walk-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!prevTrack}
+                onClick={() => prevTrack && setSelectedTrackId(prevTrack.id)}
+              >
+                <ArrowLeft size={13} />
+                {prevTrack
+                  ? `${pickText(WALKTHROUGH_UI_COPY.prevTrack, locale)}: ${pickText(prevTrack.badge, locale)}`
+                  : pickText(WALKTHROUGH_UI_COPY.prevTrack, locale)}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!nextTrack}
+                onClick={() => nextTrack && setSelectedTrackId(nextTrack.id)}
+              >
+                {nextTrack
+                  ? `${pickText(WALKTHROUGH_UI_COPY.nextTrack, locale)}: ${pickText(nextTrack.badge, locale)}`
+                  : pickText(WALKTHROUGH_UI_COPY.nextTrack, locale)}
+                <ArrowRight size={13} />
+              </button>
+            </div>
+          </section>
+
           {/* 1. Quickstart Guide & Delivery Comparison */}
           <section id="doc-quickstart" className="card docs-section">
             <div className="card-header">
@@ -1117,6 +1435,67 @@ export function DeveloperGuide({ network, locale = "en", onNotify }: DeveloperGu
                   </p>
                 </div>
               ))}
+            </div>
+          </section>
+
+          {/* 7b. Plain-Language Glossary & FAQ */}
+          <section id="doc-faq" className="card docs-section">
+            <div className="card-header">
+              <div>
+                <div className="hero-eyebrow" style={{ marginBottom: 6 }}>
+                  {pickText(WALKTHROUGH_UI_COPY.glossaryEyebrow, locale)}
+                </div>
+                <div className="card-title">
+                  <HelpCircle size={17} color="var(--cyan)" />
+                  {pickText(WALKTHROUGH_UI_COPY.glossaryTitle, locale)}
+                </div>
+                <div className="muted small" style={{ marginTop: 4, maxWidth: 740, lineHeight: 1.55 }}>
+                  {pickText(WALKTHROUGH_UI_COPY.glossaryLead, locale)}
+                </div>
+              </div>
+            </div>
+
+            <div className="docs-glossary-grid">
+              {GLOSSARY_ITEMS.map((item) => (
+                <div key={item.term} className="docs-glossary-card">
+                  <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>{item.term}</span>
+                    <span className="badge badge-info">{pickText(item.plainLabel, locale)}</span>
+                  </div>
+                  <p className="muted small" style={{ margin: 0, lineHeight: 1.55 }}>
+                    {pickText(item.explanation, locale)}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="card-title" style={{ fontSize: 15, marginBottom: 10 }}>
+              <HelpCircle size={15} color="var(--brand-light)" />
+              {pickText(WALKTHROUGH_UI_COPY.faqHeading, locale)}
+            </div>
+            <div className="docs-faq-list">
+              {FAQ_ITEMS.map((faq, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div key={idx} className="docs-faq-item">
+                    <button
+                      type="button"
+                      className="docs-faq-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    >
+                      <span>{pickText(faq.question, locale)}</span>
+                      <ChevronDown
+                        size={16}
+                        className={`docs-faq-chevron ${isOpen ? "open" : ""}`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="docs-faq-body">{pickText(faq.answer, locale)}</div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 
