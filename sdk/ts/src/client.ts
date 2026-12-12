@@ -14,6 +14,8 @@ import type {
   BoltSettleParams,
   BoltSettleV2Params,
   BoltTickFrame,
+  ClaimValidatorRewardsMsgParams,
+  DepositSubscriptionMsgParams,
   ExecuteMessagesParams,
   FeedHistoryResponse,
   ForceSyncPriceParams,
@@ -40,9 +42,17 @@ import type {
   SignerWithdrawMsgParams,
   SubscribeBoltStreamOptions,
   UpdateFeedConfigV2Params,
+  UpdateBatchV3MsgParams,
+  V3BatchApiResponse,
+  V3CommitteeState,
+  V3EscrowState,
+  V3OracleState,
+  V3PullApiResponse,
   VaultState,
   VerifiedBundleResult,
+  VerifyAndUpdatePullV3MsgParams,
   VerifyBundleOptions,
+  WithdrawSubscriptionMsgParams,
   VrfCancelMsgParams,
   VrfFulfillMsgParams,
   VrfHealth,
@@ -58,6 +68,9 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   chainId: "onyx-1",
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+  oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
+  committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
+  feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
   vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
   boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
   porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
@@ -1308,6 +1321,168 @@ export class AstroOracleClient {
       memo: params.memo ?? `AstroOracle Atomic Pull: ${params.func}`,
     });
     return { txHash, bundle };
+  }
+
+  // --- AstroOracle v3 Merkle Batch, Pull & Fee Escrow ---
+
+  /** Fetches the latest quorum-signed v3 Merkle batch envelope from the Aggregator (`GET /v3/batch`). */
+  async fetchV3Batch(): Promise<V3BatchApiResponse> {
+    const agg = this.requireAggregator();
+    return this.fetchJson<V3BatchApiResponse>(`${agg}/v3/batch`);
+  }
+
+  /** Fetches a signed single-feed v3 Merkle inclusion proof (`GET /v3/pull/{feedIdOrName}`). */
+  async fetchV3Pull(feedIdOrName: string | number): Promise<V3PullApiResponse> {
+    const agg = this.requireAggregator();
+    const key =
+      typeof feedIdOrName === "number"
+        ? String(feedIdOrName)
+        : encodeURIComponent(feedIdOrName.trim().toUpperCase()).replace(/%2F/g, "/");
+    return this.fetchJson<V3PullApiResponse>(`${agg}/v3/pull/${key}`);
+  }
+
+  /** Queries `committee.ExportCommitteeJSON()` on Gno.land. */
+  async getV3CommitteeState(committeeRealm = this.config.committeeRealm): Promise<V3CommitteeState> {
+    if (!committeeRealm) {
+      throw new Error("AstroOracleClient: committeeRealm is not configured");
+    }
+    const json = await this.qEval(committeeRealm, "ExportCommitteeJSON()");
+    return JSON.parse(json) as V3CommitteeState;
+  }
+
+  /** Queries `fee_escrow.ExportEscrowJSON()` on Gno.land. */
+  async getV3EscrowState(feeEscrowRealm = this.config.feeEscrowRealm): Promise<V3EscrowState> {
+    if (!feeEscrowRealm) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    const json = await this.qEval(feeEscrowRealm, "ExportEscrowJSON()");
+    return JSON.parse(json) as V3EscrowState;
+  }
+
+  /** Queries `oracle_v3.ExportStateJSON()` on Gno.land. */
+  async getV3OracleState(oracleV3Realm = this.config.oracleV3Realm): Promise<V3OracleState> {
+    if (!oracleV3Realm) {
+      throw new Error("AstroOracleClient: oracleV3Realm is not configured");
+    }
+    const json = await this.qEval(oracleV3Realm, "ExportStateJSON()");
+    return JSON.parse(json) as V3OracleState;
+  }
+
+  /** Queries a sponsor's prepaid `ugnot` subscription balance on `fee_escrow`. */
+  async getV3Subscription(sponsorAddr: string, feeEscrowRealm = this.config.feeEscrowRealm): Promise<bigint> {
+    if (!feeEscrowRealm) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    const safeAddr = sponsorAddr.trim();
+    if (!/^[a-z0-9]{1,90}$/.test(safeAddr)) {
+      throw new Error(`AstroOracleClient: invalid address ${safeAddr}`);
+    }
+    const raw = await this.qEval(feeEscrowRealm, `SubscriptionOf("${safeAddr}")`);
+    const m = raw.match(/^\((\d+)\s+uint64\)$/);
+    return m ? BigInt(m[1]) : 0n;
+  }
+
+  /** Queries claimable validator `ugnot` rewards on `fee_escrow`. */
+  async getV3ValidatorReward(validatorAddr: string, feeEscrowRealm = this.config.feeEscrowRealm): Promise<bigint> {
+    if (!feeEscrowRealm) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    const safeAddr = validatorAddr.trim();
+    if (!/^[a-z0-9]{1,90}$/.test(safeAddr)) {
+      throw new Error(`AstroOracleClient: invalid address ${safeAddr}`);
+    }
+    const raw = await this.qEval(feeEscrowRealm, `ValidatorRewardOf("${safeAddr}")`);
+    const m = raw.match(/^\((\d+)\s+uint64\)$/);
+    return m ? BigInt(m[1]) : 0n;
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `oracle_v3.UpdateBatchBase64`. */
+  buildUpdateBatchV3Message(params: UpdateBatchV3MsgParams): AdenaMessage {
+    const pkgPath = params.oracleV3Realm ?? this.config.oracleV3Realm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: oracleV3Realm is not configured");
+    }
+    if (!params.batchBase64.trim()) {
+      throw new Error("AstroOracleClient: batchBase64 must be non-empty");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "UpdateBatchBase64",
+      args: [params.batchBase64.trim()],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `oracle_v3.VerifyAndUpdatePullBase64`. */
+  buildVerifyAndUpdatePullV3Message(params: VerifyAndUpdatePullV3MsgParams): AdenaMessage {
+    const pkgPath = params.oracleV3Realm ?? this.config.oracleV3Realm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: oracleV3Realm is not configured");
+    }
+    if (!params.pullBase64.trim()) {
+      throw new Error("AstroOracleClient: pullBase64 must be non-empty");
+    }
+    const minTs = params.minTimestamp !== undefined ? toBigIntArg(params.minTimestamp, "minTimestamp") : 0n;
+    const maxAge = params.maxAgeSec !== undefined ? toBigIntArg(params.maxAgeSec, "maxAgeSec") : 0n;
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: params.send,
+      pkgPath,
+      func: "VerifyAndUpdatePullBase64",
+      args: [params.pullBase64.trim(), String(minTs), String(maxAge)],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `fee_escrow.DepositSubscription`. */
+  buildDepositSubscriptionMessage(params: DepositSubscriptionMsgParams): AdenaMessage {
+    const pkgPath = params.feeEscrowRealm ?? this.config.feeEscrowRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    const cleanSend = validateSendCoins(params.send);
+    if (!cleanSend) {
+      throw new Error("AstroOracleClient: deposit requires positive send coins (e.g. 100000ugnot)");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      send: cleanSend,
+      pkgPath,
+      func: "DepositSubscription",
+      args: [],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `fee_escrow.WithdrawSubscription`. */
+  buildWithdrawSubscriptionMessage(params: WithdrawSubscriptionMsgParams): AdenaMessage {
+    const pkgPath = params.feeEscrowRealm ?? this.config.feeEscrowRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    const amt = toBigIntArg(params.amountUgnot, "amountUgnot");
+    if (amt <= 0n) {
+      throw new RangeError("amountUgnot must be positive");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      pkgPath,
+      func: "WithdrawSubscription",
+      args: [String(amt)],
+    });
+  }
+
+  /** Builds an Adena `/vm.m_call` message for `fee_escrow.ClaimValidatorRewards`. */
+  buildClaimValidatorRewardsMessage(params: ClaimValidatorRewardsMsgParams): AdenaMessage {
+    const pkgPath = params.feeEscrowRealm ?? this.config.feeEscrowRealm;
+    if (!pkgPath) {
+      throw new Error("AstroOracleClient: feeEscrowRealm is not configured");
+    }
+    return this.buildCallMessage({
+      caller: params.caller,
+      pkgPath,
+      func: "ClaimValidatorRewards",
+      args: [],
+    });
   }
 
   /** Generates a copy-ready `gnokey maketx call` CLI invocation. */

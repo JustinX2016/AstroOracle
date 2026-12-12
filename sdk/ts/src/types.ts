@@ -4,6 +4,9 @@ export interface AstroOracleConfig {
   /** Optional ordered failover RPC endpoints used when `rpcUrl` is unreachable or returns HTTP errors. */
   rpcUrls?: string[];
   oracleRealm: string;
+  oracleV3Realm?: string;
+  committeeRealm?: string;
+  feeEscrowRealm?: string;
   vaultRealm?: string;
   boltRealm?: string;
   porRealm?: string;
@@ -755,4 +758,135 @@ export interface FunctionCancelMsgParams {
   requestId: string | number | bigint;
   send?: string;
   functionsRealm?: string;
+}
+
+export interface V3FeedSnapshotJson {
+  feed_id: number;
+  feed_name: string;
+  price: number;
+  decimals: number;
+  flags: number;
+}
+
+export interface V3BatchApiResponse {
+  chain_id: string;
+  realm_path: string;
+  committee_epoch: number;
+  timestamp: number;
+  merkle_root_hex: string;
+  signer_count: number;
+  threshold: number;
+  feeds: V3FeedSnapshotJson[];
+  batch_base64: string;
+}
+
+export interface V3PullApiResponse {
+  chain_id: string;
+  realm_path: string;
+  committee_epoch: number;
+  timestamp: number;
+  merkle_root_hex: string;
+  signer_count: number;
+  feed: V3FeedSnapshotJson;
+  pull_base64: string;
+}
+
+export interface V3CommitteeSigner {
+  id: number;
+  pub_key_hex: string;
+  label: string;
+  org: string;
+  region: string;
+  active: boolean;
+  payout: string;
+}
+
+export interface V3CommitteeState {
+  chain_id: string;
+  paused: boolean;
+  current_epoch: number;
+  previous_epoch: number;
+  threshold: number;
+  active_count: number;
+  admin: string;
+  guardian: string;
+  signers: V3CommitteeSigner[];
+}
+
+export interface V3EscrowState {
+  paused: boolean;
+  fee_per_update_ugnot: number;
+  validator_bps: number;
+  treasury_bps: number;
+  treasury_balance_ugnot: number;
+  total_settled_fees_ugnot: number;
+  admin: string;
+  guardian: string;
+}
+
+export interface V3OracleFeedState {
+  numeric_id: number;
+  feed_id: string;
+  decimals: number;
+  heartbeat_sec: number;
+  effective_max_deviation_bps: number;
+  history_cap: number;
+  history_count: number;
+  paused: boolean;
+  has_price: boolean;
+  price: number;
+  formatted_price: string;
+  timestamp: number;
+  block_height: number;
+  round_id: number;
+  signer_count: number;
+}
+
+export interface V3OracleState {
+  chain_id: string;
+  realm_path: string;
+  block_height: number;
+  block_time: number;
+  global_paused: boolean;
+  committee_epoch: number;
+  threshold: number;
+  signer_count: number;
+  fee_escrow_enabled: boolean;
+  require_fee_payment: boolean;
+  admin: string;
+  guardian: string;
+  feeds: V3OracleFeedState[];
+}
+
+export interface UpdateBatchV3MsgParams {
+  caller: string;
+  batchBase64: string;
+  send?: string;
+  oracleV3Realm?: string;
+}
+
+export interface VerifyAndUpdatePullV3MsgParams {
+  caller: string;
+  pullBase64: string;
+  minTimestamp?: number | bigint;
+  maxAgeSec?: number | bigint;
+  send?: string;
+  oracleV3Realm?: string;
+}
+
+export interface DepositSubscriptionMsgParams {
+  caller: string;
+  send: string;
+  feeEscrowRealm?: string;
+}
+
+export interface WithdrawSubscriptionMsgParams {
+  caller: string;
+  amountUgnot: number | bigint;
+  feeEscrowRealm?: string;
+}
+
+export interface ClaimValidatorRewardsMsgParams {
+  caller: string;
+  feeEscrowRealm?: string;
 }

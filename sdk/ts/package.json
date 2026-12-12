@@ -1,7 +1,7 @@
 {
   "name": "@astrooracle/sdk",
-  "version": "0.3.0",
-  "description": "Zero-dependency TypeScript Pull + Push client SDK for AstroOracle v2 on Gno.land",
+  "version": "0.4.0",
+  "description": "Zero-dependency TypeScript Pull + Push client SDK for AstroOracle v2 and v3 (Merkle Batch, Committee & Fee Escrow) on Gno.land",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -33,6 +33,10 @@ type Config struct {
 	Region         string
 	Moniker        string
 	HTTPTimeout    time.Duration
+	V3RealmPath    string
+	V3ToleranceBps uint64
+	V3MaxAgeSec    int64
+	V3CosignToken  string
 }
 
 // SubmitPayload is posted to aggregator /v1/submit and bolt /v1/bolt/observations endpoints.
@@ -130,6 +134,14 @@ func NewNode(cfg Config, mf *fetcher.MultiFetcher) (*Node, error) {
 	cfg.Region = cleanHeaderField(cfg.Region, 32)
 	cfg.Moniker = cleanHeaderField(cfg.Moniker, 64)
 	cfg.SubmitToken = strings.TrimSpace(cfg.SubmitToken)
+	cfg.V3RealmPath = strings.TrimSpace(cfg.V3RealmPath)
+	cfg.V3CosignToken = strings.TrimSpace(cfg.V3CosignToken)
+	if cfg.V3ToleranceBps == 0 {
+		cfg.V3ToleranceBps = 50
+	}
+	if cfg.V3MaxAgeSec <= 0 {
+		cfg.V3MaxAgeSec = 30
+	}
 
 	aggURLs := mergeUniqueURLs([]string{cfg.AggregatorURL}, cfg.AggregatorURLs)
 	boltURLs := mergeUniqueURLs(cfg.BoltURLs)
@@ -390,13 +402,14 @@ func (n *Node) TargetStatuses() []TargetStatus {
 	return out
 }
 
-// Handler exposes GET /v1/observations, GET /latest, GET /health, and GET /metrics.
+// Handler exposes GET /v1/observations, GET /latest, GET /health, GET /metrics, and POST /v3/cosign.
 func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", n.handleHealth)
 	mux.HandleFunc("/v1/observations", n.handleObservations)
 	mux.HandleFunc("/latest", n.handleObservations)
 	mux.HandleFunc("/metrics", n.handleMetrics)
+	mux.HandleFunc("/v3/cosign", n.handleV3Cosign)
 	return mux
 }
 

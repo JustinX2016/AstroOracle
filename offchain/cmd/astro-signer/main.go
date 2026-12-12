@@ -36,6 +36,10 @@ func main() {
 	boltURLsCSV := flag.String("bolt-urls", envOrDefault("ASTRO_BOLT_URLS", ""), "Optional comma-separated Bolt gateway URLs for sub-second push")
 	submitToken := flag.String("submit-token", envOrDefault("ASTRO_SUBMIT_TOKEN", ""), "Optional Bearer token for collector push authentication")
 	submitTokenFile := flag.String("submit-token-file", envOrDefault("ASTRO_SUBMIT_TOKEN_FILE", ""), "Optional file containing Bearer submit token")
+	v3RealmPath := flag.String("v3-realm", envOrDefault("ASTRO_V3_REALM_PATH", ""), "Optional AstroOracle v3 realm path for POST /v3/cosign verification")
+	v3ToleranceBps := flag.Uint64("v3-tolerance-bps", 50, "Max local price deviation in bps allowed for v3 cosigning")
+	v3MaxAge := flag.Int64("v3-max-age", 30, "Max age in seconds for v3 cosign requests and local observations")
+	v3CosignToken := flag.String("v3-cosign-token", envOrDefault("ASTRO_V3_COSIGN_TOKEN", ""), "Optional Bearer token for POST /v3/cosign (defaults to submit token)")
 	region := flag.String("region", envOrDefault("ASTRO_REGION", ""), "Operator region tag (e.g. ap-southeast, eu-central, us-east)")
 	moniker := flag.String("moniker", envOrDefault("ASTRO_MONIKER", ""), "Validator node moniker label")
 	listenAddr := flag.String("listen", envOrDefault("ASTRO_SIGNER_LISTEN", ":8081"), "HTTP listen address")
@@ -133,6 +137,10 @@ func main() {
 		SubmitToken:    resolvedToken,
 		Region:         *region,
 		Moniker:        *moniker,
+		V3RealmPath:    strings.TrimSpace(*v3RealmPath),
+		V3ToleranceBps: *v3ToleranceBps,
+		V3MaxAgeSec:    *v3MaxAge,
+		V3CosignToken:  strings.TrimSpace(*v3CosignToken),
 	}, mf)
 	if err != nil {
 		log.Fatalf("init signer node: %v", err)

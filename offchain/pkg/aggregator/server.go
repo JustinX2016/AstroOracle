@@ -264,6 +264,7 @@ type Server struct {
 	threshold   int
 	feeds       map[string]*feedEntry
 	signerStats map[string]*signerStats
+	v3Coord     *V3Coordinator
 
 	submissionsTotal atomic.Uint64
 	rejectedTotal    atomic.Uint64
@@ -758,7 +759,7 @@ func (s *Server) ValidatorsSnapshot() ValidatorsReport {
 	}
 }
 
-// Handler returns the CORS-enabled HTTP router for /v1/submit, /v1/prices, /v1/validators, /v1/config, /v1/rpc, /health, and /metrics.
+// Handler returns the CORS-enabled HTTP router for /v1/submit, /v1/prices, /v1/validators, /v1/config, /v1/rpc, /v3/batch, /v3/pull, /health, and /metrics.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
@@ -768,6 +769,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/prices", s.handleAllPrices)
 	mux.HandleFunc("/v1/prices/", s.handleSinglePrice)
 	mux.HandleFunc("/v1/validators", s.handleValidators)
+	mux.HandleFunc("/v3/batch", s.handleV3Batch)
+	mux.HandleFunc("/v3/pull/", s.handleV3Pull)
 	mux.HandleFunc("/metrics", s.handleMetrics)
 	return withCORS(mux)
 }
