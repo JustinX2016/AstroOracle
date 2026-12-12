@@ -1,5 +1,5 @@
 param(
-    [string]$Namespace = "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x",
+    [string]$Namespace = "nym-astro000",
     [string]$Prefix = "astrooracle",
     [string]$KeyName = "",
     [string]$HomeDir = "",

@@ -126,12 +126,13 @@ test("v3 Adena message builders produce valid /vm.m_call payloads", () => {
   assert.deepEqual(mClaim.value.args, []);
 });
 
-test("MAINNET_PRESET and forMainnet() configure gnoland-1 full-stack realms", () => {
+test("MAINNET_PRESET and forMainnet() configure gnoland-1 full-stack realms under nym-astro000", () => {
   const mainnet = AstroOracleClient.forMainnet();
   assert.equal(mainnet.config.chainId, "gnoland-1");
   assert.equal(mainnet.config.rpcUrl, "https://rpc.gno.land:443");
-  assert.equal(mainnet.config.oracleV3Realm, MAINNET_PRESET.oracleV3Realm);
-  assert.equal(mainnet.config.committeeRealm, MAINNET_PRESET.committeeRealm);
-  assert.equal(mainnet.config.feeEscrowRealm, MAINNET_PRESET.feeEscrowRealm);
-  assert.ok(mainnet.config.porRealm?.endsWith("/astrooracle/por_v2"));
+  assert.equal(mainnet.config.oracleRealm, "gno.land/r/nym-astro000/astrooracle/oracle_v2");
+  assert.equal(mainnet.config.oracleV3Realm, "gno.land/r/nym-astro000/astrooracle/oracle_v3");
+  assert.equal(mainnet.config.committeeRealm, "gno.land/r/nym-astro000/astrooracle/committee");
+  assert.equal(mainnet.config.feeEscrowRealm, "gno.land/r/nym-astro000/astrooracle/fee_escrow");
+  assert.equal(mainnet.config.porRealm, "gno.land/r/nym-astro000/astrooracle/por_v2");
 });

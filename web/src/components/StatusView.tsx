@@ -51,11 +51,11 @@ const MAINNET_PROBE_NET: NetworkConfig = {
   gnowebUrl: "https://gno.land",
   faucetUrl: "",
   explorerUrl: "https://gnoscan.io",
-  oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-  oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
-  committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
-  feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
-  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
+  oracleRealm: "gno.land/r/nym-astro000/astrooracle/oracle_v2",
+  oracleV3Realm: "gno.land/r/nym-astro000/astrooracle/oracle_v3",
+  committeeRealm: "gno.land/r/nym-astro000/astrooracle/committee",
+  feeEscrowRealm: "gno.land/r/nym-astro000/astrooracle/fee_escrow",
+  vaultRealm: "gno.land/r/nym-astro000/astrooracle/demo_vault_v2",
   aggregatorUrl: "/api/pull",
 };
 
@@ -528,7 +528,7 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
                 : "AstroOracle v3 Core & Gno.land Mainnet (gnoland-1) Deployment"}
             </h2>
             <div className="small muted mono">
-              Namespace: {mainnetManifest?.namespace ?? "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x"}{" "}
+              Namespace: {mainnetManifest?.namespace ?? "nym-astro000"}{" "}
               · Mainnet Height:{" "}
               {mainnetChain?.latestBlockHeight
                 ? `#${mainnetChain.latestBlockHeight.toLocaleString()}`
