@@ -198,6 +198,7 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
       "Slashing-free uptime, accuracy & regional failover telemetry (/v1/validators)",
       "Hardened Docker + Linux systemd (LoadCredential/TPM2) & multi-region mesh onboarding kit",
     ],
+    onyxProof: "registry_v2 @ #1,780,210 · VPS relayer & keeper active 24/7",
     actionTab: "become-signer",
     actionLabel: "Apply as Signer",
   },
@@ -226,12 +227,13 @@ export const ROADMAP_PHASES: RoadmapPhase[] = [
     status: "upcoming",
     statusLabel: "LIVE ON ONYX · BETA",
     summary:
-      "registry_v2 (#1,780,210), r/astrooracle/vrf (#1,780,229), r/astrooracle/functions (#1,780,239), standalone /api/vrf and /api/functions endpoints, and interactive web playgrounds are live on onyx-1; Mainnet launch awaits external audit.",
+      "registry_v2 (#1,780,210), r/astrooracle/vrf (#1,780,229), r/astrooracle/functions (#1,780,239), standalone /api/vrf and /api/functions endpoints, 24/7 astrooracle-keeper auto-fulfillment (verified live E2E VRF #1 @ #1,782,227 & Functions #1 @ #1,782,229 Coinbase BTC-USD), and @astrooracle/sdk v0.3.0 are live on onyx-1; Mainnet launch awaits external audit.",
     deliverables: [
       "r/astrooracle/vrf + /api/vrf deterministic M-of-N Ed25519 randomness (BLS12-381 planned)",
       "r/astrooracle/functions + /api/functions SSRF-guarded HTTPS & typed JSONPath attestations",
       "Staging deployment script (deploy-phase-hj.ps1) & pre-Mainnet independent security audit",
     ],
+    onyxProof: "VRF #1 @ #1,782,227 · Func #1 @ #1,782,229 · Keeper 24/7 Live",
     actionTab: "vrf",
     actionLabel: "Open VRF Playground",
   },

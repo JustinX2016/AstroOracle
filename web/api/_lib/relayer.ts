@@ -32,6 +32,50 @@ const DEFAULT_RELAYER_HEARTBEAT_SEC = 3600;
 const DEFAULT_RELAYER_MIN_DEVIATION_BPS = 50;
 const STALE_SCHEDULE_MAX_MS = 10 * 60 * 1000;
 const EXECUTION_CACHE_TTL_SEC = 3600;
+const RPC_PROVIDER_TIMEOUT_MS = 15_000;
+const BROADCAST_TX_TIMEOUT_MS = 45_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise.then(
+      (val) => resolve(val),
+      (err) => reject(err)
+    );
+  }).finally(() => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  });
+}
+
+export function computeEffectiveHeartbeatSec(
+  configuredHbSec: number,
+  onChainHbSec: number,
+  capToOnChain: boolean
+): number {
+  const hb =
+    Number.isFinite(configuredHbSec) && configuredHbSec > 0
+      ? configuredHbSec
+      : onChainHbSec > 0
+      ? onChainHbSec
+      : DEFAULT_RELAYER_HEARTBEAT_SEC;
+
+  if (capToOnChain && Number.isFinite(onChainHbSec) && onChainHbSec > 0) {
+    const leadSec =
+      onChainHbSec >= 1800
+        ? 300
+        : onChainHbSec >= 600
+        ? 120
+        : Math.floor(onChainHbSec * 0.2);
+    const safeOnChain = Math.max(60, onChainHbSec - leadSec);
+    return Math.min(hb, safeOnChain);
+  }
+  return hb;
+}
 
 const seenExecutions = new Set<string>();
 
@@ -146,6 +190,9 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
         ? Number.parseInt(rawHb.trim(), 10)
         : DEFAULT_RELAYER_HEARTBEAT_SEC;
 
+    const capToOnChain =
+      (process.env.ASTRO_RELAYER_CAP_ONCHAIN_HEARTBEAT || "true").trim().toLowerCase() !== "false";
+
     const rawMinDev = process.env.ASTRO_RELAYER_MIN_DEVIATION_BPS;
     const parsedMinDev =
       rawMinDev !== undefined && rawMinDev.trim() !== ""
@@ -234,10 +281,11 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
         }
 
         const ageSec = nowSec - onChainFeed.timestamp;
-        const effectiveHb =
-          Number.isFinite(relayerHeartbeatSec) && relayerHeartbeatSec > 0
-            ? relayerHeartbeatSec
-            : onChainFeed.heartbeat_sec;
+        const effectiveHb = computeEffectiveHeartbeatSec(
+          relayerHeartbeatSec,
+          onChainFeed.heartbeat_sec,
+          capToOnChain
+        );
         const minDev = bundle.feed_id.toUpperCase().startsWith("USDC/")
           ? Math.min(defaultMinDevBps, 20)
           : defaultMinDevBps;
@@ -277,7 +325,11 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
     }
 
     const packedBatch = packBatch(eligibleBundles);
-    const provider = await GnoJSONRPCProvider.create(cfg.gnoRpcUrl);
+    const provider = await withTimeout(
+      GnoJSONRPCProvider.create(cfg.gnoRpcUrl),
+      RPC_PROVIDER_TIMEOUT_MS,
+      "GnoJSONRPCProvider.create"
+    );
     wallet.connect(provider);
 
     const totalObs = eligibleBundles.reduce((acc, b) => acc + b.observations.length, 0);
@@ -289,17 +341,21 @@ export async function runOnyxHeartbeatPush(options?: RelayerRunOptions): Promise
       ? "UpdatePricesBatchPackedBestEffort"
       : "UpdatePricesBatchPacked";
 
-    const res = await wallet.callMethod(
-      cfg.realmPath,
-      batchFunc,
-      [packedBatch],
-      TransactionEndpoint.BROADCAST_TX_COMMIT,
-      undefined,
-      maxDeposit,
-      {
-        gas_wanted: gasWanted,
-        gas_fee: `${gasFeeUgnot}ugnot`,
-      }
+    const res = await withTimeout(
+      wallet.callMethod(
+        cfg.realmPath,
+        batchFunc,
+        [packedBatch],
+        TransactionEndpoint.BROADCAST_TX_COMMIT,
+        undefined,
+        maxDeposit,
+        {
+          gas_wanted: gasWanted,
+          gas_fee: `${gasFeeUgnot}ugnot`,
+        }
+      ),
+      BROADCAST_TX_TIMEOUT_MS,
+      `wallet.callMethod(${batchFunc})`
     );
 
     const checkErr = res.check_tx?.ResponseBase?.Error;

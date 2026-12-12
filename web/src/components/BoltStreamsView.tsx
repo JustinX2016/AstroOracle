@@ -380,8 +380,8 @@ export function BoltStreamsView({
       String(leverageBps),
       acceptablePriceStr,
     ],
-    gasWanted: "10000000",
-    maxDeposit: "2000000ugnot",
+    gasWanted: "20000000",
+    maxDeposit: "5000000ugnot",
   });
 
   const settleOrderIdStr = selectedSettleOrder

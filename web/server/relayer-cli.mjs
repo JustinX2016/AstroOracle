@@ -60,46 +60,75 @@ async function main() {
   const rpcUrl = (process.env.ASTRO_GNO_RPC || "https://rpc.onyx.testnets.gno.land:443").trim();
   const relayerAddr = (process.env.ASTRO_RELAYER_ADDRESS || "").trim();
   const minBal = Number.parseInt((process.env.ASTRO_MIN_BALANCE_UGNOT || "5000000").trim(), 10) || 5_000_000;
+  const parsedTimeout = Number.parseInt((process.env.ASTRO_RELAYER_TIMEOUT_MS || "75000").trim(), 10);
+  const watchdogMs = Number.isFinite(parsedTimeout) && parsedTimeout >= 10_000 ? parsedTimeout : 75_000;
+
+  let exitCode = 0;
+  const watchdog = setTimeout(() => {
+    void (async () => {
+      console.error(
+        JSON.stringify({
+          executionId: execId,
+          address: relayerAddr || undefined,
+          status: "error",
+          error: "relayer execution watchdog timeout",
+        })
+      );
+      await sendWebhook(
+        "error",
+        "VPS Relayer Watchdog Timeout",
+        `executionId=${execId} exceeded ${watchdogMs}ms deadline`
+      );
+      process.exit(1);
+    })();
+  }, watchdogMs);
+  watchdog.unref?.();
 
   let balanceUgnot = null;
-  if (/^g1[a-z0-9]{20,60}$/.test(relayerAddr)) {
-    try {
-      balanceUgnot = await queryBalanceUgnot(rpcUrl, relayerAddr);
-      if (balanceUgnot < minBal) {
-        await sendWebhook(
-          "warning",
-          "VPS Relayer GNOT balance low",
-          `address=${relayerAddr} balance=${balanceUgnot}ugnot (< ${minBal}ugnot)`
-        );
-      }
-    } catch {
-      // Non-fatal balance check error
-    }
-  }
-
   try {
-    const result = await runOnyxHeartbeatPush({ executionId: execId });
-    console.log(
-      JSON.stringify({
-        executionId: execId,
-        address: relayerAddr || undefined,
-        balance_ugnot: balanceUgnot,
-        ...result,
-      })
-    );
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : String(err);
-    await sendWebhook("error", "VPS Relayer Heartbeat Failed", errMsg);
-    console.error(
-      JSON.stringify({
-        executionId: execId,
-        address: relayerAddr || undefined,
-        balance_ugnot: balanceUgnot,
-        status: "error",
-        error: errMsg,
-      })
-    );
-    process.exitCode = 1;
+    if (/^g1[a-z0-9]{20,60}$/.test(relayerAddr)) {
+      try {
+        balanceUgnot = await queryBalanceUgnot(rpcUrl, relayerAddr);
+        if (balanceUgnot < minBal) {
+          await sendWebhook(
+            "warning",
+            "VPS Relayer GNOT balance low",
+            `address=${relayerAddr} balance=${balanceUgnot}ugnot (< ${minBal}ugnot)`
+          );
+        }
+      } catch {
+        // Non-fatal balance check error
+      }
+    }
+
+    try {
+      const result = await runOnyxHeartbeatPush({ executionId: execId });
+      console.log(
+        JSON.stringify({
+          executionId: execId,
+          address: relayerAddr || undefined,
+          balance_ugnot: balanceUgnot,
+          ...result,
+        })
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      await sendWebhook("error", "VPS Relayer Heartbeat Failed", errMsg);
+      console.error(
+        JSON.stringify({
+          executionId: execId,
+          address: relayerAddr || undefined,
+          balance_ugnot: balanceUgnot,
+          status: "error",
+          error: errMsg,
+        })
+      );
+      exitCode = 1;
+      process.exitCode = 1;
+    }
+  } finally {
+    clearTimeout(watchdog);
+    process.exit(exitCode);
   }
 }
 

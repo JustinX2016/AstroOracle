@@ -164,6 +164,7 @@ export type ActiveTab =
   | "functions"
   | "pull"
   | "signers"
+  | "status"
   | "become-signer"
   | "governance"
   | "developers";
@@ -580,4 +581,123 @@ export interface ValidatorsReport {
     stages: ExpansionStage[];
   };
   validators: ValidatorTelemetryItem[];
+}
+
+export interface StatusFeedSummary {
+  feed_id: string;
+  decimals: number;
+  price: number;
+  round_id: number;
+  timestamp: number;
+  age_sec: number;
+  heartbeat_sec: number;
+  effective_max_deviation_bps: number;
+  state: "ACTIVE" | "STALE" | "PAUSED" | "NO_DATA";
+}
+
+export interface SystemStatusReport {
+  overall_status: "operational" | "degraded" | "outage";
+  degraded_reasons: string[];
+  generated_at: number;
+  cache_hit: boolean;
+  chain_id: string;
+  rpc: {
+    reachable: boolean;
+    network?: string;
+    latest_block_height?: number;
+    latest_block_time?: string;
+    catching_up?: boolean;
+    latency_ms: number;
+    error?: string;
+  };
+  oracle: {
+    reachable: boolean;
+    realm_path: string;
+    global_paused?: boolean;
+    threshold?: number;
+    signer_count?: number;
+    total_feeds: number;
+    active_feeds: number;
+    stale_feeds: number;
+    paused_feeds: number;
+    feeds: StatusFeedSummary[];
+    error?: string;
+  };
+  modules: {
+    pull: {
+      status: string;
+      chain_id: string;
+      realm_path: string;
+      threshold: number;
+      allowed_signers: number;
+      external_signer_urls: number;
+      push_ingest_enabled: boolean;
+    };
+    por: {
+      status: string;
+      simulated: boolean;
+      configured_adapters: number;
+      isolated_demo_keys: boolean;
+      realm_path: string;
+    };
+    vrf: {
+      reachable: boolean;
+      realm_path: string;
+      paused?: boolean;
+      threshold?: number;
+      signer_count?: number;
+      total_requests?: number;
+      active_count?: number;
+      fulfilled_count?: number;
+      cancelled_count?: number;
+      error?: string;
+    };
+    functions: {
+      reachable: boolean;
+      realm_path: string;
+      paused?: boolean;
+      threshold?: number;
+      signer_count?: number;
+      total_requests?: number;
+      active_count?: number;
+      fulfilled_count?: number;
+      cancelled_count?: number;
+      error?: string;
+    };
+    registry: {
+      reachable: boolean;
+      realm_path: string;
+      total_applications?: number;
+      active_oracle_signers?: number;
+      oracle_threshold?: number;
+      target_stage?: string;
+      error?: string;
+    };
+  };
+  keeper: {
+    reachable: boolean;
+    status?: string;
+    auto_cancel?: boolean;
+    last_block_height?: number;
+    last_step_unix?: number;
+    vrf_fulfilled_total?: number;
+    vrf_cancelled_total?: number;
+    func_fulfilled_total?: number;
+    func_cancelled_total?: number;
+    balance_known?: boolean;
+    balance_ugnot?: number;
+    last_tx_hash?: string;
+    backoff_entries?: number;
+    error?: string;
+  };
+  relayer: {
+    configured: boolean;
+    address?: string;
+    balance_ugnot?: number;
+    min_balance_ugnot?: number;
+    low_balance?: boolean;
+    heartbeat_sec?: number;
+    min_deviation_bps?: number;
+    error?: string;
+  };
 }

@@ -69,6 +69,9 @@ const RoadmapPage = lazyWithRetry(() =>
 const SignersMonitor = lazyWithRetry(() =>
   import("./components/SignersMonitor").then((m) => ({ default: m.SignersMonitor }))
 );
+const StatusView = lazyWithRetry(() =>
+  import("./components/StatusView").then((m) => ({ default: m.StatusView }))
+);
 const VrfView = lazyWithRetry(() =>
   import("./components/VrfView").then((m) => ({ default: m.VrfView }))
 );
@@ -900,6 +903,7 @@ export function App() {
             adenaInstalled={adenaInstalled}
             onConnectWallet={() => void handleConnectWallet()}
             onOpenConfig={() => setConfigOpen(true)}
+            onOpenStatus={() => navigate("status")}
             onRefresh={() => void refreshAll()}
             onToggleMobileNav={() => setMobileNavOpen((v) => !v)}
             theme={theme}
@@ -1067,6 +1071,10 @@ export function App() {
                         validatorsReport={validatorsReport}
                         onNavigateTab={(tab) => navigate(tab)}
                       />
+                    )}
+
+                    {activeTab === "status" && (
+                      <StatusView locale={locale} onNavigateTab={(tab) => navigate(tab)} />
                     )}
 
                     {activeTab === "become-signer" && (

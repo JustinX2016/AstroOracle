@@ -4,6 +4,7 @@ import * as boltApi from "../api/bolt.ts";
 import * as porApi from "../api/por.ts";
 import * as vrfApi from "../api/vrf.ts";
 import * as functionsApi from "../api/functions.ts";
+import * as statusApi from "../api/status.ts";
 
 const HOST = (process.env.HOST || "127.0.0.1").trim();
 const PORT = Number.parseInt((process.env.PORT || "8791").trim(), 10) || 8791;
@@ -63,6 +64,7 @@ function resolveRouteModule(pathname) {
   if (pathname === "/api/por" || pathname.startsWith("/api/por/")) return porApi;
   if (pathname === "/api/vrf" || pathname.startsWith("/api/vrf/")) return vrfApi;
   if (pathname === "/api/functions" || pathname.startsWith("/api/functions/")) return functionsApi;
+  if (pathname === "/api/status" || pathname.startsWith("/api/status/")) return statusApi;
   return null;
 }
 

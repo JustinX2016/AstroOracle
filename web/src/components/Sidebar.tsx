@@ -7,6 +7,7 @@ import {
   Dices,
   ExternalLink,
   Flag,
+  HeartPulse,
   Lock,
   Shield,
   TrendingUp,
@@ -83,6 +84,12 @@ const SECTIONS: SidebarSection[] = [
     key: "network",
     items: [
       { id: "signers", icon: <Activity size={16} /> },
+      {
+        id: "status",
+        icon: <HeartPulse size={16} />,
+        badge: "SLA",
+        badgeTone: "live",
+      },
       {
         id: "become-signer",
         icon: <UserPlus size={16} />,

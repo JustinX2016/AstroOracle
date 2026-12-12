@@ -36,6 +36,7 @@ interface HeaderProps {
   adenaInstalled: boolean;
   onConnectWallet: () => void;
   onOpenConfig: () => void;
+  onOpenStatus?: () => void;
   onRefresh: () => void;
   onToggleMobileNav: () => void;
   theme: "dark" | "light";
@@ -59,6 +60,7 @@ export function Header({
   adenaInstalled,
   onConnectWallet,
   onOpenConfig,
+  onOpenStatus,
   onRefresh,
   onToggleMobileNav,
   theme,
@@ -229,6 +231,19 @@ export function Header({
                     </span>
                     <Copy size={12} />
                   </button>
+                  {onOpenStatus && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ width: "100%", marginTop: 6, justifyContent: "center" }}
+                      onClick={() => {
+                        setTelemetryOpen(false);
+                        onOpenStatus();
+                      }}
+                    >
+                      {locale === "vi" ? "Mở Trạng thái Hệ thống (/status)" : "Open System Status (/status)"}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
