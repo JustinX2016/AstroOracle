@@ -8,6 +8,9 @@ export interface NetworkConfig {
   faucetUrl: string;
   explorerUrl: string;
   oracleRealm: string;
+  oracleV3Realm?: string;
+  committeeRealm?: string;
+  feeEscrowRealm?: string;
   vaultRealm: string;
   boltRealm?: string;
   porRealm?: string;
@@ -700,4 +703,95 @@ export interface SystemStatusReport {
     min_deviation_bps?: number;
     error?: string;
   };
+}
+
+export interface V3CommitteeSigner {
+  id: number;
+  pub_key_hex: string;
+  label: string;
+  org: string;
+  region: string;
+  active: boolean;
+  payout: string;
+}
+
+export interface V3CommitteeState {
+  chain_id: string;
+  paused: boolean;
+  current_epoch: number;
+  previous_epoch: number;
+  threshold: number;
+  active_count: number;
+  admin: string;
+  guardian: string;
+  signers: V3CommitteeSigner[];
+}
+
+export interface V3EscrowState {
+  paused: boolean;
+  fee_per_update_ugnot: number;
+  validator_bps: number;
+  treasury_bps: number;
+  treasury_balance_ugnot: number;
+  total_settled_fees_ugnot: number;
+  admin: string;
+  guardian: string;
+}
+
+export interface V3OracleFeedState {
+  numeric_id: number;
+  feed_id: string;
+  decimals: number;
+  heartbeat_sec: number;
+  effective_max_deviation_bps: number;
+  history_cap: number;
+  history_count: number;
+  paused: boolean;
+  has_price: boolean;
+  price: number;
+  formatted_price: string;
+  timestamp: number;
+  block_height: number;
+  round_id: number;
+  signer_count: number;
+}
+
+export interface V3OracleState {
+  chain_id: string;
+  realm_path: string;
+  block_height: number;
+  block_time: number;
+  global_paused: boolean;
+  committee_epoch: number;
+  threshold: number;
+  signer_count: number;
+  fee_escrow_enabled: boolean;
+  require_fee_payment: boolean;
+  admin: string;
+  guardian: string;
+  feeds: V3OracleFeedState[];
+}
+
+export interface MainnetDeploymentPackage {
+  name: string;
+  kind: "p" | "r";
+  stack: string;
+  pkg_path: string;
+  height: number;
+  tx_hash_b64: string;
+  tx_hash_hex: string;
+  gas_used: number;
+  gas_fee: string;
+  status: "inert" | "active";
+}
+
+export interface MainnetDeploymentsManifest {
+  chain_id: string;
+  rpc_url: string;
+  namespace: string;
+  prefix: string;
+  submission_policy: string;
+  approvers: string[];
+  updated_at: string;
+  packages: MainnetDeploymentPackage[];
 }

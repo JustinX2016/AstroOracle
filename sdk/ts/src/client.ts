@@ -84,6 +84,26 @@ export const ONYX_TESTNET_PRESET: AstroOracleConfig = {
   functionsUrl: "https://www.astroteam.site/api/functions",
 };
 
+export const MAINNET_PRESET: AstroOracleConfig = {
+  chainId: "gnoland-1",
+  rpcUrl: "https://rpc.gno.land:443",
+  oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+  oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
+  committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
+  feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
+  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
+  boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
+  porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por_v2",
+  registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
+  vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
+  functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
+  aggregatorUrl: "https://www.astroteam.site/api/pull",
+  boltUrl: "https://www.astroteam.site/api/bolt",
+  porUrl: "https://www.astroteam.site/api/por",
+  vrfUrl: "https://www.astroteam.site/api/vrf",
+  functionsUrl: "https://www.astroteam.site/api/functions",
+};
+
 const DEFAULT_MAX_AGE_SEC = 60;
 const DEFAULT_GAS_WANTED = 60_000_000;
 const DEFAULT_GAS_FEE = 150_000;
@@ -216,6 +236,11 @@ export class AstroOracleClient {
   /** Creates a client pre-configured for the live Gno.land Onyx Testnet (`onyx-1`) deployment. */
   static forOnyx(overrides: Partial<AstroOracleConfig> = {}): AstroOracleClient {
     return new AstroOracleClient({ ...ONYX_TESTNET_PRESET, ...overrides });
+  }
+
+  /** Creates a client pre-configured for the Gno.land Mainnet (`gnoland-1`) deployment. */
+  static forMainnet(overrides: Partial<AstroOracleConfig> = {}): AstroOracleClient {
+    return new AstroOracleClient({ ...MAINNET_PRESET, ...overrides });
   }
 
   /** Serializes multiple feed bundles into AstroOracle's newline-delimited `feedID|packedObs` batch format. */

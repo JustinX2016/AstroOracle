@@ -133,7 +133,12 @@ export function Header({
           >
             {networks.map((n) => (
               <option key={n.id} value={n.id}>
-                {n.chainId} · {n.id === "onyx" ? "Onyx Testnet" : "Local Devnet"}
+                {n.chainId} ·{" "}
+                {n.id === "mainnet"
+                  ? "Gno.land Mainnet"
+                  : n.id === "onyx"
+                  ? "Onyx Testnet"
+                  : "Local Devnet"}
               </option>
             ))}
           </select>
@@ -144,7 +149,7 @@ export function Header({
               className={`telemetry-pill ${telemetryOpen ? "open" : ""}`}
               onClick={() => setTelemetryOpen((v) => !v)}
               aria-expanded={telemetryOpen}
-              title="Inspect live Onyx RPC, Pull-API & Bolt Stream telemetry"
+              title={`Inspect live ${activeNetwork.chainId} RPC, Pull-API & Bolt Stream telemetry`}
             >
               <span className={chainStatus ? "live-dot" : "live-dot-off"} />
               <span className="mono">
@@ -168,7 +173,7 @@ export function Header({
 
                 <div className="telemetry-pop-rows">
                   <div className="telemetry-pop-row">
-                    <span className="muted">Onyx RPC</span>
+                    <span className="muted">{activeNetwork.chainId} RPC</span>
                     <span className="mono row-gap" style={{ gap: 6 }}>
                       <span className={chainStatus ? "live-dot" : "live-dot-off"} />
                       {chainStatus ? `Height #${blockHeight.toLocaleString()}` : "Offline"}

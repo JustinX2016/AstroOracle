@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AstroOracleClient,
+  MAINNET_PRESET,
   ONYX_TESTNET_PRESET,
   bytesToHexV3,
   computeFeedsMerkleTreeV3,
@@ -123,4 +124,14 @@ test("v3 Adena message builders produce valid /vm.m_call payloads", () => {
   const mClaim = client.buildClaimValidatorRewardsMessage({ caller });
   assert.equal(mClaim.value.func, "ClaimValidatorRewards");
   assert.deepEqual(mClaim.value.args, []);
+});
+
+test("MAINNET_PRESET and forMainnet() configure gnoland-1 full-stack realms", () => {
+  const mainnet = AstroOracleClient.forMainnet();
+  assert.equal(mainnet.config.chainId, "gnoland-1");
+  assert.equal(mainnet.config.rpcUrl, "https://rpc.gno.land:443");
+  assert.equal(mainnet.config.oracleV3Realm, MAINNET_PRESET.oracleV3Realm);
+  assert.equal(mainnet.config.committeeRealm, MAINNET_PRESET.committeeRealm);
+  assert.equal(mainnet.config.feeEscrowRealm, MAINNET_PRESET.feeEscrowRealm);
+  assert.ok(mainnet.config.porRealm?.endsWith("/astrooracle/por_v2"));
 });

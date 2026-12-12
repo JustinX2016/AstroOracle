@@ -15,14 +15,49 @@ import {
   XCircle,
 } from "lucide-react";
 import { formatAge, formatFixed, formatUnixTime, truncateMiddle } from "../lib/format";
+import {
+  fetchChainStatus,
+  fetchV3CommitteeState,
+  fetchV3EscrowState,
+  fetchV3OracleState,
+  probePackageActive,
+} from "../lib/gnoRpc";
 import type { Locale } from "../lib/i18n";
-import type { ActiveTab, StatusFeedSummary, SystemStatusReport } from "../types/oracle";
+import type {
+  ActiveTab,
+  ChainStatus,
+  MainnetDeploymentsManifest,
+  NetworkConfig,
+  StatusFeedSummary,
+  SystemStatusReport,
+  V3CommitteeState,
+  V3EscrowState,
+  V3OracleState,
+} from "../types/oracle";
 import { SlidingNumber, SpotlightCard } from "./animate-ui";
 
 interface StatusViewProps {
   locale: Locale;
+  network?: NetworkConfig;
   onNavigateTab: (tab: ActiveTab) => void;
 }
+
+const MAINNET_PROBE_NET: NetworkConfig = {
+  id: "mainnet",
+  label: "Gno.land Mainnet",
+  chainId: "gnoland-1",
+  rpcUrl: "https://rpc.gno.land:443",
+  proxyRpcPath: "/api/mainnet-rpc",
+  gnowebUrl: "https://gno.land",
+  faucetUrl: "",
+  explorerUrl: "https://gnoscan.io",
+  oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+  oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
+  committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
+  feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
+  vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
+  aggregatorUrl: "/api/pull",
+};
 
 function feedBadgeClass(state: StatusFeedSummary["state"]): string {
   if (state === "ACTIVE") return "badge-ok";
@@ -36,31 +71,64 @@ function formatGnot(ugnot?: number): string {
   return `${(ugnot / 1_000_000).toFixed(4)} GNOT`;
 }
 
-export function StatusView({ locale, onNavigateTab }: StatusViewProps) {
+export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) {
   const [report, setReport] = useState<SystemStatusReport | null>(null);
+  const [mainnetManifest, setMainnetManifest] = useState<MainnetDeploymentsManifest | null>(null);
+  const [mainnetChain, setMainnetChain] = useState<ChainStatus | null>(null);
+  const [mainnetV3Active, setMainnetV3Active] = useState<boolean>(false);
+  const [mainnetV2Active, setMainnetV2Active] = useState<boolean>(false);
+  const [v3Committee, setV3Committee] = useState<V3CommitteeState | null>(null);
+  const [v3Escrow, setV3Escrow] = useState<V3EscrowState | null>(null);
+  const [v3Oracle, setV3Oracle] = useState<V3OracleState | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadStatus = useCallback(async (fresh = false) => {
-    if (fresh) setRefreshing(true);
-    try {
-      const resp = await fetch(fresh ? "/api/status?fresh=1" : "/api/status", {
-        cache: "no-store",
-      });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
+  const loadStatus = useCallback(
+    async (fresh = false) => {
+      if (fresh) setRefreshing(true);
+      const v3TargetNet = network || MAINNET_PROBE_NET;
+      const [statusRes, manifestRes, chainRes, v3ActiveRes, v2ActiveRes, commRes, escRes, oraRes] =
+        await Promise.allSettled([
+          fetch(fresh ? "/api/status?fresh=1" : "/api/status", { cache: "no-store" }).then(
+            async (resp) => {
+              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+              return (await resp.json()) as SystemStatusReport;
+            }
+          ),
+          fetch("/mainnet-deployments.json", { cache: "no-store" }).then(async (resp) => {
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            return (await resp.json()) as MainnetDeploymentsManifest;
+          }),
+          fetchChainStatus(MAINNET_PROBE_NET),
+          probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleV3Realm || ""),
+          probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleRealm),
+          fetchV3CommitteeState(v3TargetNet),
+          fetchV3EscrowState(v3TargetNet),
+          fetchV3OracleState(v3TargetNet),
+        ]);
+
+      if (statusRes.status === "fulfilled") {
+        setReport(statusRes.value);
+        setError(null);
+      } else {
+        setError(
+          statusRes.reason instanceof Error ? statusRes.reason.message : String(statusRes.reason)
+        );
       }
-      const data = (await resp.json()) as SystemStatusReport;
-      setReport(data);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
+      if (manifestRes.status === "fulfilled") setMainnetManifest(manifestRes.value);
+      if (chainRes.status === "fulfilled") setMainnetChain(chainRes.value);
+      if (v3ActiveRes.status === "fulfilled") setMainnetV3Active(v3ActiveRes.value);
+      if (v2ActiveRes.status === "fulfilled") setMainnetV2Active(v2ActiveRes.value);
+      if (commRes.status === "fulfilled") setV3Committee(commRes.value);
+      if (escRes.status === "fulfilled") setV3Escrow(escRes.value);
+      if (oraRes.status === "fulfilled") setV3Oracle(oraRes.value);
+
       setLoading(false);
       setRefreshing(false);
-    }
-  }, []);
+    },
+    [network]
+  );
 
   useEffect(() => {
     void loadStatus(false);
@@ -448,6 +516,143 @@ export function StatusView({ locale, onNavigateTab }: StatusViewProps) {
           </div>
         </div>
       </div>
+
+      {/* AstroOracle v3 Core + Gno.land Mainnet (gnoland-1) Deployment Manifest */}
+      <section className="card">
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h2 className="card-title row-gap" style={{ gap: 8 }}>
+              <ShieldCheck size={16} color="var(--brand-light)" />
+              {isVi
+                ? "AstroOracle v3 Core & Triển khai Gno.land Mainnet (gnoland-1)"
+                : "AstroOracle v3 Core & Gno.land Mainnet (gnoland-1) Deployment"}
+            </h2>
+            <div className="small muted mono">
+              Namespace: {mainnetManifest?.namespace ?? "g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x"}{" "}
+              · Mainnet Height:{" "}
+              {mainnetChain?.latestBlockHeight
+                ? `#${mainnetChain.latestBlockHeight.toLocaleString()}`
+                : "Syncing..."}
+            </div>
+          </div>
+          <div className="row-gap" style={{ gap: 8 }}>
+            <span className={`badge ${mainnetV3Active && mainnetV2Active ? "badge-ok" : "badge-warn"}`}>
+              {mainnetV3Active && mainnetV2Active
+                ? "ACTIVE ON MAINNET"
+                : mainnetManifest
+                ? `${mainnetManifest.packages.length}/16 PARKED · AWAITING GPAO`
+                : "CHECKING MAINNET"}
+            </span>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 10,
+            marginBottom: 14,
+          }}
+        >
+          <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
+            <div className="muted">v3 Committee (`committee`)</div>
+            <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
+              {v3Committee
+                ? `Epoch #${v3Committee.current_epoch} · ${v3Committee.threshold}/${v3Committee.active_count} Signers`
+                : mainnetV3Active
+                ? "Deployed (Init pending)"
+                : "Submitted (inert queue)"}
+            </div>
+          </div>
+          <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
+            <div className="muted">v3 Fee Escrow (`fee_escrow`)</div>
+            <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
+              {v3Escrow
+                ? `${v3Escrow.fee_per_update_ugnot} ugnot/upd · ${Math.round(v3Escrow.validator_bps / 100)}%/${Math.round(v3Escrow.treasury_bps / 100)}%`
+                : mainnetV3Active
+                ? "Deployed (Init pending)"
+                : "Submitted (inert queue)"}
+            </div>
+          </div>
+          <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
+            <div className="muted">Merkle Batch (`oracle_v3`)</div>
+            <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
+              {v3Oracle
+                ? `${v3Oracle.feeds.length} feeds · Epoch #${v3Oracle.committee_epoch}`
+                : mainnetV3Active
+                ? "Deployed (Init pending)"
+                : "Submitted (inert queue)"}
+            </div>
+          </div>
+          <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
+            <div className="muted">GPAO Package Approver</div>
+            <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
+              {truncateMiddle(
+                mainnetManifest?.approvers?.[0] ?? "g1yaaa6rcp4ew5yjzdj4yms596wx2dtrj3a86704",
+                10,
+                8
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ overflowX: "auto" }}>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Stack</th>
+                <th>Package / Realm</th>
+                <th>Submit Height</th>
+                <th>TX Hash</th>
+                <th>Gas Used</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(mainnetManifest?.packages ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="muted small" style={{ textAlign: "center", padding: 16 }}>
+                    {isVi
+                      ? "Đang tải danh sách 16 gói đã gửi lên gnoland-1..."
+                      : "Loading gnoland-1 16-package manifest..."}
+                  </td>
+                </tr>
+              ) : (
+                mainnetManifest?.packages.map((pkg) => {
+                  const isLiveActive =
+                    (pkg.name === "oracle_v3" && mainnetV3Active) ||
+                    (pkg.name === "oracle_v2" && mainnetV2Active) ||
+                    pkg.status === "active";
+                  return (
+                    <tr key={pkg.pkg_path}>
+                      <td>
+                        <span className="badge badge-info">{pkg.stack}</span>
+                      </td>
+                      <td className="mono small" title={pkg.pkg_path}>
+                        {pkg.kind}/.../{pkg.name}
+                      </td>
+                      <td className="mono">
+                        {pkg.height > 0 ? `#${pkg.height.toLocaleString()}` : "—"}
+                      </td>
+                      <td className="mono small" title={pkg.tx_hash_hex || pkg.tx_hash_b64}>
+                        {pkg.tx_hash_hex ? truncateMiddle(pkg.tx_hash_hex, 10, 8) : "—"}
+                      </td>
+                      <td className="mono">
+                        {pkg.gas_used > 0 ? pkg.gas_used.toLocaleString() : "—"}
+                      </td>
+                      <td>
+                        <span className={`badge ${isLiveActive ? "badge-ok" : "badge-warn"}`}>
+                          {isLiveActive ? "ACTIVE" : "PARKED (inert)"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

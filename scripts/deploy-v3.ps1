@@ -7,9 +7,10 @@ param(
     [switch]$InsecurePasswordStdin,
     [string]$ChainID = "onyx-1",
     [string]$Remote = "https://rpc.onyx.testnets.gno.land:443",
-    [string]$GasFee = "1000000ugnot",
+    [string]$GasFee = "50000ugnot",
     [string]$GasWanted = "45000000",
-    [string]$MaxDeposit = "50000000ugnot",
+    [string]$MaxDeposit = "12000000ugnot",
+    [string]$StageSubdir = "",
     [string]$GnoBin = "",
     [string]$GnokeyBin = "gnokey",
     [switch]$StageOnly,
@@ -20,7 +21,10 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $GnoSrc = Join-Path $RepoRoot "gno"
-$StageRoot = Join-Path $RepoRoot "build\onyx-v3\gno"
+if ([string]::IsNullOrWhiteSpace($StageSubdir)) {
+    $StageSubdir = "$($ChainID.Trim())-v3"
+}
+$StageRoot = Join-Path $RepoRoot "build\$StageSubdir\gno"
 
 $Namespace = $Namespace.Trim().Trim('/')
 $Prefix = $Prefix.Trim().Trim('/')
@@ -36,6 +40,8 @@ if ([string]::IsNullOrWhiteSpace($GnoBin)) {
 }
 
 $Packages = @(
+    @{ Kind = "p"; Name = "types_v2" },
+    @{ Kind = "p"; Name = "ringbuf_v2" },
     @{ Kind = "p"; Name = "codec_v3" },
     @{ Kind = "p"; Name = "verifier_v3" },
     @{ Kind = "r"; Name = "committee" },
@@ -46,7 +52,7 @@ $Packages = @(
 Write-Host "==> [1/4] Pre-flight GnoVM tests on AstroOracle v3 packages & realms..." -ForegroundColor Cyan
 Push-Location $GnoSrc
 try {
-    & $GnoBin test -v ./p/astrooracle/codec_v3/... ./p/astrooracle/verifier_v3/... ./r/astrooracle/committee/... ./r/astrooracle/fee_escrow/... ./r/astrooracle/oracle_v3/...
+    & $GnoBin test -v ./p/astrooracle/types_v2/... ./p/astrooracle/ringbuf_v2/... ./p/astrooracle/codec_v3/... ./p/astrooracle/verifier_v3/... ./r/astrooracle/committee/... ./r/astrooracle/fee_escrow/... ./r/astrooracle/oracle_v3/...
     if ($LASTEXITCODE -ne 0) { throw "gno test failed" }
 } finally {
     Pop-Location

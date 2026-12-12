@@ -1,5 +1,6 @@
 export {
   AstroOracleClient,
+  MAINNET_PRESET,
   ONYX_TESTNET_PRESET,
   parsePriceDataTupleOutput,
   parseUint64TupleOutput,

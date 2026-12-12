@@ -7,6 +7,9 @@ import type {
   OnChainState,
   PoRRealmState,
   RegistryRealmState,
+  V3CommitteeState,
+  V3EscrowState,
+  V3OracleState,
   VaultState,
   VrfRealmState,
 } from "../types/oracle";
@@ -43,22 +46,24 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
   const candidates: string[] = [];
   const aggUrl = net.aggregatorUrl ? net.aggregatorUrl.replace(/\/+$/, "") : "";
   const skipLocalAgg = !import.meta.env.DEV && isPublicHostname() && isLocalUrl(aggUrl);
+  // Only onyx-1 can route through the VPS /api/pull/v1/rpc cache proxy;
+  // mainnet (gnoland-1) and local devnet must hit their own RPC endpoints directly.
+  const canUsePullRpcProxy = net.id === "onyx" || net.chainId === "onyx-1";
 
   if (import.meta.env.DEV) {
     // Prefer local Vite proxy during dev to avoid browser CORS blocks on non-CORS nodes.
     if (net.proxyRpcPath) {
       candidates.push(net.proxyRpcPath);
     }
-    if (aggUrl) {
+    if (canUsePullRpcProxy && aggUrl) {
       candidates.push(`${aggUrl}/v1/rpc`);
     }
     if (net.rpcUrl) {
       candidates.push(net.rpcUrl.replace(/\/+$/, ""));
     }
   } else {
-    // In production static hosting, prefer edge-cached Pull-API /v1/rpc proxy first
-    // (shares 5s + stale-if-error cache across visitors and reduces Onyx RPC timeouts).
-    if (aggUrl && !skipLocalAgg) {
+    // In production static hosting, prefer edge-cached Pull-API /v1/rpc proxy first for onyx-1.
+    if (canUsePullRpcProxy && aggUrl && !skipLocalAgg) {
       candidates.push(`${aggUrl}/v1/rpc`);
     }
     if (net.rpcUrl) {
@@ -68,7 +73,7 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
   return Array.from(new Set(candidates));
 }
 
-function normalizeRpcError(err: unknown): Error {
+function normalizeRpcError(err: unknown, net: NetworkConfig): Error {
   if (err instanceof Error) {
     const lower = `${err.name} ${err.message}`.toLowerCase();
     if (
@@ -77,13 +82,13 @@ function normalizeRpcError(err: unknown): Error {
       lower.includes("aborted") ||
       lower.includes("timed out")
     ) {
-      return new Error("Onyx testnet RPC timed out (upstream node temporarily unresponsive)");
+      return new Error(`${net.label} RPC timed out (upstream node temporarily unresponsive)`);
     }
     return err;
   }
   const str = String(err);
   if (/aborted|timeout/i.test(str)) {
-    return new Error("Onyx testnet RPC timed out (upstream node temporarily unresponsive)");
+    return new Error(`${net.label} RPC timed out (upstream node temporarily unresponsive)`);
   }
   return new Error(str);
 }
@@ -125,7 +130,7 @@ async function postJsonRpc<T>(net: NetworkConfig, method: string, params: Record
       }
       return data.result;
     } catch (err) {
-      lastErr = normalizeRpcError(err);
+      lastErr = normalizeRpcError(err, net);
     } finally {
       window.clearTimeout(timer);
     }
@@ -298,6 +303,56 @@ export async function fetchFunctionsState(net: NetworkConfig): Promise<Functions
     "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions";
   const jsonStr = await qEvalString(net, realmPath, "ExportFunctionsJSON()");
   return JSON.parse(jsonStr) as FunctionsRealmState;
+}
+
+export async function probePackageActive(net: NetworkConfig, pkgPath: string): Promise<boolean> {
+  const clean = pkgPath.trim();
+  if (!clean) return false;
+  try {
+    const content = await abciQuery(net, "vm/qfile", `${clean}/gnomod.toml`);
+    return content.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchV3CommitteeState(net: NetworkConfig): Promise<V3CommitteeState | null> {
+  const realmPath =
+    net.committeeRealm ||
+    net.oracleRealm.replace(/\/oracle(_v2|_v3)?$/, "/committee");
+  if (!realmPath) return null;
+  try {
+    const jsonStr = await qEvalString(net, realmPath, "ExportCommitteeJSON()");
+    return JSON.parse(jsonStr) as V3CommitteeState;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchV3EscrowState(net: NetworkConfig): Promise<V3EscrowState | null> {
+  const realmPath =
+    net.feeEscrowRealm ||
+    net.oracleRealm.replace(/\/oracle(_v2|_v3)?$/, "/fee_escrow");
+  if (!realmPath) return null;
+  try {
+    const jsonStr = await qEvalString(net, realmPath, "ExportEscrowJSON()");
+    return JSON.parse(jsonStr) as V3EscrowState;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchV3OracleState(net: NetworkConfig): Promise<V3OracleState | null> {
+  const realmPath =
+    net.oracleV3Realm ||
+    net.oracleRealm.replace(/\/oracle(_v2)?$/, "/oracle_v3");
+  if (!realmPath) return null;
+  try {
+    const jsonStr = await qEvalString(net, realmPath, "ExportStateJSON()");
+    return JSON.parse(jsonStr) as V3OracleState;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchAccountUgnotBalance(

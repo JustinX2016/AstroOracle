@@ -49,6 +49,36 @@ export function ConfigModal({ network, onSave, onReset, onClose }: ConfigModalPr
         </div>
 
         <div className="field">
+          <label>AstroOracle v3 Realm Path (Merkle Batch)</label>
+          <input
+            className="input mono"
+            value={form.oracleV3Realm || ""}
+            onChange={(e) => setForm({ ...form, oracleV3Realm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/oracle_v3"
+          />
+        </div>
+
+        <div className="field">
+          <label>v3 Committee Realm Path</label>
+          <input
+            className="input mono"
+            value={form.committeeRealm || ""}
+            onChange={(e) => setForm({ ...form, committeeRealm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/committee"
+          />
+        </div>
+
+        <div className="field">
+          <label>v3 Fee Escrow Realm Path</label>
+          <input
+            className="input mono"
+            value={form.feeEscrowRealm || ""}
+            onChange={(e) => setForm({ ...form, feeEscrowRealm: e.target.value.trim() })}
+            placeholder="gno.land/r/.../astrooracle/fee_escrow"
+          />
+        </div>
+
+        <div className="field">
           <label>Demo Vault Realm Path</label>
           <input
             className="input mono"
