@@ -1,6 +1,8 @@
 # Decentralized Validator Onboarding Runbook (`3-of-5` → `5-of-9` Phase H Mesh)
 
-This guide enables independent **Gno.land** builders and community operators to run an autonomous **AstroOracle Signer** node targeting `oracle_v2`, expanding the Onyx Testnet committee across **Phase H stages** (`3-of-4 Bootstrap` → `3-of-5 Regional Quorum` → `5-of-9 Mainnet Mesh`).
+This guide enables independent **Gno.land** builders and community operators to run an autonomous **AstroOracle Signer** node targeting **Gno.land Mainnet (`gnoland-1` · `nym-astro000`)** (`committee`, `oracle_v3`, `oracle_v2`) or **Onyx Testnet (`onyx-1`)**, expanding the committee across **Phase H stages** (`2-of-3 Multi-Host Mainnet` → `3-of-5 Regional Quorum` → `5-of-9 Global Mesh`).
+
+> **Windows 11 / Server Operators:** See [../offchain/scripts/WINDOWS_VALIDATOR_GUIDE.md](../offchain/scripts/WINDOWS_VALIDATOR_GUIDE.md) for automated PowerShell key generation, 24/7 Windows Task Scheduler supervision, and Cloudflare Tunnel setup.
 
 ---
 
@@ -21,15 +23,15 @@ This guide enables independent **Gno.land** builders and community operators to 
 git clone https://github.com/JustinX2016/AstroOracle.git
 cd AstroOracle
 bash ./scripts/onboard-validator.sh \
-  --chain-id onyx-1 \
-  --oracle gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2 \
+  --chain-id gnoland-1 \
+  --oracle gno.land/r/nym-astro000/astrooracle/oracle_v2 \
   --moniker "eu-central-validator-01" \
   --region "eu-central" \
-  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \
-  --bolt-urls "https://bolt.astroteam.site"
+  --aggregators "https://www.astroteam.site/api/mainnet/pull,https://pull.astroteam.site" \
+  --bolt-urls "https://www.astroteam.site/api/mainnet/bolt,https://bolt.astroteam.site"
 ```
 
-*(On Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\onboard-validator.ps1 -Moniker "my-val-01" -Region "ap-southeast"`.)*
+*(For Onyx Testnet staging, pass `--chain-id onyx-1 --oracle gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2`. On Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\scripts\onboard-validator.ps1 -Moniker "my-val-01" -Region "ap-southeast"`.)*
 
 What this does safely:
 1. Generates an isolated 32-byte Ed25519 seed (`astro-signer -keygen`) into gitignored `offchain/deploy/secrets/signer.seed` (`chmod 600`), mounted read-only at `/run/secrets/signer.seed` inside a non-root (`UID 10001`), read-only container (`cap_drop: ALL`, `no-new-privileges: true`).
@@ -52,8 +54,8 @@ Run on an Ubuntu/Debian VPS as `root` (or with `sudo`):
 sudo bash ./offchain/deploy/systemd-install-validator.sh \
   --moniker "eu-central-validator-01" \
   --region "eu-central" \
-  --aggregators "https://www.astroteam.site/api/pull,https://pull.astroteam.site" \
-  --bolt-urls "https://bolt.astroteam.site"
+  --aggregators "https://www.astroteam.site/api/mainnet/pull,https://pull.astroteam.site" \
+  --bolt-urls "https://www.astroteam.site/api/mainnet/bolt,https://bolt.astroteam.site"
 # Add --encrypt-tpm on hosts with TPM2 hardware to seal /etc/astrooracle/signer.seed.cred
 ```
 
@@ -64,7 +66,7 @@ The installer builds a static `CGO_ENABLED=0` `/usr/local/bin/astro-signer` bina
 ## 4. Push vs. Pull Delivery & Governance Activation
 
 1. **Apply On-Chain:** Submit your **only** `PUBKEY_HEX`, moniker, region, and `https://` endpoint (leave blank for **Push-Only mode** behind NAT/firewall) through the [Become a Signer](https://www.astroteam.site/become-signer) portal or `gnokey`.
-2. **Governance Whitelist:** Admin reviews the application and runs `oracle_v2.AddSigner(pubKeyHex, moniker)` on `onyx-1`. Live Aggregator & Bolt nodes using `-sync-rpc-interval 60s` automatically adopt newly active keys without downtime (and if `ASTRO_ALLOWED_EXTERNAL_SIGNERS` or `ASTRO_SUBMIT_TOKEN` is used on edge nodes, Admin updates/shares credentials accordingly).
+2. **Governance Whitelist:** Admin reviews the application and adds the validator across `committee` (`ScheduleRotation`), `oracle_v3`, and `oracle_v2.AddSigner(pubKeyHex, moniker)` on `gnoland-1` (or `onyx-1` for staging). Live Aggregator & Bolt nodes using `-sync-rpc-interval 60s` adopt newly active keys cleanly without downtime.
 3. **Verify Health & Inclusion:**
    - Local node health, per-target push counters & Prometheus metrics:
      ```bash
@@ -74,8 +76,8 @@ The installer builds a static `CGO_ENABLED=0` `/usr/local/bin/astro-signer` bina
      ```
    - Global committee telemetry, uptime, and reputation score:
      ```bash
-     curl -s https://www.astroteam.site/api/pull/v1/validators
-     curl -s https://www.astroteam.site/api/pull/v1/prices/BTC%2FUSD?trim=1
+     curl -s https://www.astroteam.site/api/mainnet/pull/v1/validators
+     curl -s https://www.astroteam.site/api/mainnet/pull/v1/prices/BTC%2FUSD?trim=1
      ```
 
 ---

@@ -44,3 +44,11 @@
 2. **Overflow-Safe Fixed-Point Math:** Both `types.MulDiv64`/`DeviationBps`, `ringbuf.ComputeTWAP` (`U128`), and `gnoswap_twap.TickToPrice` (`math/bits` normalized FP) operate with pure integer arithmetic (`math/bits`), avoiding `float64` non-determinism.
 3. **Read-Only RPC Proxy Allowlist:** `aggregator/server.go` `/v1/rpc` strictly permits `status`, `health`, `abci_query`, and `block` methods, blocking arbitrary JSON-RPC forwarding.
 4. **Two-Step Privilege Transition:** `oracle` enforces `ProposeAdmin` -> `AcceptAdmin` plus strict `Guardian` pause-only isolation (`SetPaused(false)` panics for Guardian).
+
+---
+
+## 4. Post-Audit Mainnet (`gnoland-1`) & `v2`/`v3` Addendum
+
+Following the initial `v1` audit above, AstroOracle expanded to `16` active packages and realms under `gno.land/{p,r}/nym-astro000/astrooracle/*` on **Gno.land Mainnet (`gnoland-1`)** with `ASTRO-07` resolved for production:
+- **Unique Hardware/Host-Isolated Ed25519 Keys (`2-of-3` Quorum):** Replaced deterministic Onyx test seeds with three independently generated Ed25519 keys across `AstroTeam-Win-1` (`ap-southeast`), `AstroTeam-VPS-1` (`us-east`), and `AstroTeam-VPS-2` (`eu-central`), active in `committee` Epoch `#5`, `oracle_v3`, and `oracle_v2`.
+- **Isolated Relayer Budget Key:** Mainnet `astro-relayer-v3` operates from a dedicated fee-paying wallet (`g1mnhu9pzpj56w7vvcrtzry49cgnapf5h2x4u4er`) with zero Admin privileges and an enforced `2,000,000 ugnot` (`2.0 GNOT`) `min_balance` circuit guard ([MAINNET_DEPLOYMENT.md](./MAINNET_DEPLOYMENT.md)).

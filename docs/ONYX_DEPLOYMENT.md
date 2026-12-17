@@ -1,6 +1,8 @@
 # AstroOracle on Gno.land Onyx Testnet (`onyx-1`)
 
-This guide documents the live **AstroOracle v2** deployment on the official **Gno.land Onyx Testnet** (`onyx-1`), the 4-signer / 3-threshold validator quorum, operational deployment notes, and legacy `v1` history.
+> **Mainnet Deployment:** AstroOracle's primary production deployment is live on **Gno.land Mainnet (`gnoland-1`)** under `nym-astro000` (`16/16` packages & realms active). See [MAINNET_DEPLOYMENT.md](./MAINNET_DEPLOYMENT.md) for Mainnet links, validator pubkeys, and `oracle_v3` relayer telemetry.
+
+This guide documents the secondary staging deployment of **AstroOracle `v2`** (and legacy `v1` history) on the official **Gno.land Onyx Testnet** (`onyx-1`).
 
 ---
 

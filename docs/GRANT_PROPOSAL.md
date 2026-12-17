@@ -3,8 +3,9 @@
 - **Project Name:** AstroOracle
 - **License:** Apache-2.0
 - **Repository:** https://github.com/JustinX2016/AstroOracle
-- **Live Web Dashboard (Vercel):** https://astro-oracle-six.vercel.app
-- **Live Onyx Deployment:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
+- **Live Web Dashboard:** https://www.astroteam.site
+- **Live Mainnet Namespace (`gnoland-1` · 16/16 Active):** [`https://gno.land/u/nym-astro000`](https://gno.land/u/nym-astro000) ([MAINNET_DEPLOYMENT.md](./MAINNET_DEPLOYMENT.md))
+- **Live Onyx Deployment (`onyx-1`):** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2
 - **Category:** Infrastructure / DeFi Primitives / Oracles
 - **Target Network:** Gno.land (`gnoland-1` & Onyx Testnet `onyx-1`)
 
@@ -71,8 +72,9 @@ Following the launch of `gnoland-1`, foundational spot liquidity (GnoSwap), wall
 - **Requested Funding:** **$6,000** (Off-chain Services + Failover Relayer + Docker/Monitoring)
 
 ### Milestone 3 — Public Testnet Deployment, Gas Benchmarks & Ecosystem Integration (Weeks 9–12)
-- **Completed Early Live Proof on Onyx Testnet (`onyx-1`) & Phase B–E Readiness:**
-  - **Onyx Testnet Contracts:** Core packages (`types`, `verifier`, `ringbuf`) and realms (`gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` and `demo_vault`) deployed at blocks `1687276`–`1687291`, bootstrapped with 3-of-3 Ed25519 signers and 5 live CEX feeds (`GNOT/USD`, `BTC/USD`, `ETH/USD`, `USDC/USD`, `ATOM/USD`).
+- **Completed Live Proofs on Gno.land Mainnet (`gnoland-1`) & Onyx Testnet (`onyx-1`):**
+  - **Mainnet (`gnoland-1`, `nym-astro000`):** 16/16 packages & realms (`oracle_v3`, `committee`, `fee_escrow`, `codec_v3`, `verifier_v3`, `oracle_v2`, `bolt_v2`, `por_v2`, `registry_v2`, `vrf`, `functions`, `demo_vault_v2`, `types_v2`, `ringbuf_v2`, `verifier_v2`, `gnoswap_twap`) active on-chain with a `2-of-3` multi-host validator cluster (`AstroTeam-Win-1`, `AstroTeam-VPS-1`, `AstroTeam-VPS-2`) and `oracle_v3.UpdateBatchBase64` verified at **`18,426,168` gas** (`-84.3%` vs `oracle_v2` `117,681,255` gas).
+  - **Onyx Testnet Contracts (`onyx-1`):** Core packages (`types`, `verifier`, `ringbuf`, plus `v2` suite) and realms (`gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` and `demo_vault`) deployed at blocks `1687276`–`1687291`, bootstrapped with 3-of-3 Ed25519 signers and 5 live CEX feeds (`GNOT/USD`, `BTC/USD`, `ETH/USD`, `USDC/USD`, `ATOM/USD`).
   - **Verified Live Transactions:** 3 multi-round `astro-push` batches (`144.9M`–`145.8M` gas, `158 B` steady-state storage delta), live `astro-relayer -gas-fee auto` batch (`TX /Q+doEWHw4n3cges2/DKQUxrCQMhhcITnQuIbnWqXi8=` at block `1701188`, auto-scaled `0.365 GNOT` fee vs `1.0 GNOT`), and atomic `demo_vault.EvaluatePositionWithPull` (`30,995,289` gas, `76 B` delta, `TX SpHad8zLv1HgPGVF6Fo1F6xOSnTWgFj7r1vHQ997lNg=`).
   - **Ecosystem & Security Tooling Completed:** Zero-dependency TypeScript Pull-SDK (`@astrooracle/sdk`) + Go Pull-SDK, native GnoSwap CLMM `OracleConsult` TWAP adapter (`p/astrooracle/gnoswap_twap`), `<1s` RFC 6455 WebSocket CEX streamer, Two-Step Admin Handover (`ProposeAdmin` -> `AcceptAdmin`), >4.14M Go fuzz executions, `0` npm vulnerabilities (`docs/AUDIT_REPORT.md`), and `3-of-5` Validator Onboarding Kit (`docs/VALIDATOR_ONBOARDING.md`).
 - **Deliverables:**

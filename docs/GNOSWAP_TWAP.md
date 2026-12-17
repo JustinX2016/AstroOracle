@@ -1,6 +1,6 @@
 # GnoSwap CLMM TWAP Cross-Check Integration
 
-`AstroOracle` includes a native **GnoSwap CLMM TWAP Adapter** ([gno/p/astrooracle/gnoswap_twap](../gno/p/astrooracle/gnoswap_twap)) designed directly against GnoSwap's live pool realm (`gno.land/r/gnoswap/pool`) on Onyx Testnet.
+`AstroOracle` includes a native **GnoSwap CLMM TWAP Adapter** ([gno/p/astrooracle/gnoswap_twap](../gno/p/astrooracle/gnoswap_twap)) designed directly against GnoSwap's pool realm (`gno.land/r/gnoswap/pool`) across **Gno.land Mainnet (`gnoland-1`)** and **Onyx Testnet (`onyx-1`)**.
 
 ## Live Pool Interface (`gno.land/r/gnoswap/pool`)
 
@@ -23,8 +23,8 @@ OracleConsult(poolPath string, secondsAgo uint32) (meanTick int32, harmonicLiqui
 package my_governance_proposal
 
 import (
-    "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/gnoswap_twap"
-    "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle"
+    "gno.land/p/nym-astro000/astrooracle/gnoswap_twap"
+    "gno.land/r/nym-astro000/astrooracle/oracle_v2"
     gsPool "gno.land/r/gnoswap/pool"
 )
 
@@ -45,6 +45,6 @@ func BindGnoSwapTWAP(cur realm, gnotUsdcPoolPath string) {
     }); err != nil {
         panic(err)
     }
-    oracle.SetTWAPSource(cross, "GNOT/USD", adapter, 600, 1000) // 10m TWAP, 10% max divergence
+    oracle_v2.SetTWAPSource(cross, "GNOT/USD", adapter, 600, 1000) // 10m TWAP, 10% max divergence
 }
 ```

@@ -1,6 +1,6 @@
-# Perpetual Futures Integration Guide (AstroDex + AstroOracle v2)
+# Perpetual Futures Integration Guide (AstroDex + AstroOracle v2/v3)
 
-This guide explains how **AstroDex Perpetual Futures** integrates cleanly with **AstroOracle v2** (`oracle_v2`, `bolt_v2`, `types_v2`, `@astrooracle/sdk` v0.2.0, and `offchain/pkg/client`) on **Gno.land**.
+This guide explains how **AstroDex Perpetual Futures** integrates cleanly with **AstroOracle** (`oracle_v3`, `oracle_v2`, `bolt_v2`, `types_v2`, `@astrooracle/sdk` `v0.4.0`, and `offchain/pkg/client`) on **Gno.land (`gnoland-1` & `onyx-1`)**.
 
 ---
 
@@ -34,8 +34,9 @@ Calling `oracle_v2.UpdatePricePacked` directly panics with `ErrReplayTimestamp` 
 package perps_adapter
 
 import (
-    "gno.land/p/<namespace>/astrooracle/types_v2"
-    "gno.land/r/<namespace>/astrooracle/oracle_v2"
+    "gno.land/p/nym-astro000/astrooracle/types_v2"
+    "gno.land/r/nym-astro000/astrooracle/oracle_v2"
+    "gno.land/r/nym-astro000/astrooracle/oracle_v3"
 )
 
 func ReadSettlementMark(
@@ -52,6 +53,11 @@ func ReadSettlementMark(
         panic(err)
     }
     return pd
+}
+
+// Gas-optimized v3 Merkle Pull alternative (single committee verification + O(log F) proof):
+func ReadSettlementMarkV3(cur realm, pullBase64 string, minTimestamp int64, maxAgeSec int64) {
+    oracle_v3.VerifyAndUpdatePullBase64(cross(cur), pullBase64, minTimestamp, maxAgeSec)
 }
 ```
 
@@ -88,13 +94,13 @@ Gno.land charges `GNOT` storage deposits proportional to persistent byte growth:
 Because GnoVM has no native cron / `BeginBlocker` for user realms, run a stateless Go Keeper using `offchain/pkg/client`:
 
 ```go
-c, err := client.New("https://www.astroteam.site/api/pull")
+c, err := client.New("https://www.astroteam.site/api/mainnet/pull")
 if err != nil {
     log.Fatal(err)
 }
 
 // 1. Wait for commit_time + 1s, then fetch causal Bolt tick
-tick, err := c.FetchBoltTickAfter(ctx, "https://www.astroteam.site/api/bolt", "BTC/USD", commitTime, commitTime+180)
+tick, err := c.FetchBoltTickAfter(ctx, "https://www.astroteam.site/api/mainnet/bolt", "BTC/USD", commitTime, commitTime+180)
 if err != nil {
     return err
 }

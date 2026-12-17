@@ -5,8 +5,9 @@
 - **Project:** AstroOracle
 - **Applicant / Maintainer:** [`@JustinX2016`](https://github.com/JustinX2016)
 - **Repository (Apache-2.0):** https://github.com/JustinX2016/AstroOracle
-- **Live Web Dashboard (Vercel):** https://astro-oracle-six.vercel.app
-- **Live Onyx Oracle Realm:** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
+- **Live Web Dashboard:** https://www.astroteam.site
+- **Live Mainnet Namespace (`gnoland-1` · 16/16 Active):** [`https://gno.land/u/nym-astro000`](https://gno.land/u/nym-astro000) (`oracle_v3` + `oracle_v2` + full suite)
+- **Live Onyx Oracle Realm (`onyx-1`):** https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2
 - **Grant Ask:** **$18,000 USD** across 3 milestones (12 weeks)
 
 **AstroOracle** is an open-source, gas-calibrated **Pull + Push Hybrid M-of-N Ed25519 Oracle** engineered specifically for **GnoVM** (`gnoland-1` and `onyx-1`):
@@ -18,11 +19,13 @@
 
 ---
 
-## Verifiable Live Proofs (Already Open-Sourced & Deployed on `onyx-1`)
+## Verifiable Live Proofs (Open-Sourced & Deployed on `gnoland-1` + `onyx-1`)
 
 | Proof | Reference / Value |
 | :--- | :--- |
-| **Live Web Dashboard (Vercel)** | https://astro-oracle-six.vercel.app (reads live Onyx RPC + Adena Wallet) |
+| **Live Web Dashboard** | https://www.astroteam.site (reads live Mainnet & Onyx RPC + Adena Wallet) |
+| **Gno.land Mainnet (`gnoland-1`, `nym-astro000`)** | **16/16 packages & realms active** ([`MAINNET_DEPLOYMENT.md`](./MAINNET_DEPLOYMENT.md)); `oracle_v3.UpdateBatchBase64` verified at **`18,426,168` gas** (`-84.3%` vs `oracle_v2` `117,681,255` gas; TX `CcxT1/hGdLW9ZJEGtiV+WiHf2yIs/SNbSEkI+RfhQUI=`) |
+| **Mainnet Validator Committee (`2-of-3`)** | Multi-host cluster (`AstroTeam-Win-1`, `AstroTeam-VPS-1`, `AstroTeam-VPS-2`), `committee` Epoch `#5`, isolated `astro-relayer-v3` |
 | **Oracle Realm (`onyx-1`)** | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle` (Height `1687290`, `33.55M` gas) |
 | **Demo Lending Vault (`onyx-1`)** | `gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault` (Height `1687291`, `7.49M` gas) |
 | **Core Packages (`onyx-1`)** | `p/.../astrooracle/{types, verifier, ringbuf}` (Heights `1687276`–`1687289`) |
@@ -77,6 +80,8 @@ cd AstroOracle
 (cd sdk/ts && npm install && npm test)
 (cd web && npm install && npm run build)
 
-# 4. Query live Onyx state directly
-curl -s https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle
+# 4. Query live Mainnet & Onyx state directly
+curl -s https://gno.land/r/nym-astro000/astrooracle/oracle_v3
+curl -s https://www.astroteam.site/api/mainnet/pull/v3/batch
+curl -s https://onyx.testnets.gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2
 ```

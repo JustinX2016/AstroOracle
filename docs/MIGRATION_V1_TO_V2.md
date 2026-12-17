@@ -20,7 +20,7 @@ a signature created for `.../astrooracle/oracle` is **cryptographically invalid*
    - Off-chain `astro-signer` (`node.env` / `-realm`)
    - `astro-aggregator` & `astro-bolt`
    - `astro-relayer`
-   - Vercel Pull/Bolt API environment variables & `web/public/network-config.json`
+   - Hosted Pull/Bolt API environment variables (`systemd` services / `node-server.mjs`) & `web/public/network-config.json`
 3. Restart `astro-signer` and `astro-bolt` so cached observations are re-signed with the `oracle_v2` `realmPath` domain tag.
 
 ---
@@ -95,4 +95,5 @@ Both `@astrooracle/sdk` (`client.getBoltState()`) and `web/src/lib/gnoRpc.ts` (`
    - `buildBoltV2SettleMessage(...)`
    - `buildBoltCancelMessage(...)`
 2. Replace 8-arg / 6-arg governance builders with `buildRegisterFeedV2Message` (10 args), `buildUpdateFeedConfigV2Message` (8 args), and `buildForceSyncMessage`.
-3. Optionally enable transport resilience in `AstroOracleClient.forOnyx({ rpcUrls: [...], maxRetries: 2 })` and WS `autoReconnect: true` in `subscribeBoltStream()`.
+- See [MAINNET_DEPLOYMENT.md](./MAINNET_DEPLOYMENT.md) and [ARCHITECTURE.md](./ARCHITECTURE.md) for adopting **AstroOracle `v3` (`oracle_v3` Single-Verification Merkle Batch)** alongside `oracle_v2` on `gnoland-1` (`nym-astro000`).
+- Optionally enable transport resilience in `AstroOracleClient.forMainnet({ rpcUrls: [...], maxRetries: 2 })` (or `AstroOracleClient.forOnyx(...)`) and WS `autoReconnect: true` in `subscribeBoltStream()`.
