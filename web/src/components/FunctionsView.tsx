@@ -593,7 +593,7 @@ export function FunctionsView({
           </div>
           {!functionsState && (
             <span className="badge badge-warn">
-              Onyx Realm Staged (deploy-phase-hj.ps1)
+              Realm Staged ({network.chainId})
             </span>
           )}
         </div>

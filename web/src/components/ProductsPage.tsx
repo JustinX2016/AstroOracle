@@ -413,11 +413,11 @@ export function ProductsPage({
         <div>
           <div className="row-gap">
             <ShieldCheck size={16} color="var(--emerald)" />
-            <strong>Build on AstroOracle Live Onyx Infrastructure</strong>
+            <strong>Build on AstroOracle Live {network.label} Infrastructure</strong>
           </div>
           <div className="small muted" style={{ marginTop: 4 }}>
             Pull live Ed25519 bundles today at{" "}
-            <code className="mono">/api/pull/v1/prices</code> or integrate{" "}
+            <code className="mono">{network.aggregatorUrl}/v1/prices</code> or integrate{" "}
             <code className="mono">@astrooracle/sdk</code>.
           </div>
         </div>

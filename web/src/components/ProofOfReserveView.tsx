@@ -166,7 +166,7 @@ export function ProofOfReserveView({
       <div className="hero-bar">
         <div>
           <div className="hero-eyebrow">
-            <ShieldCheck size={12} /> Phase G · Live on Onyx ({network.chainId})
+            <ShieldCheck size={12} /> Phase G · Live on {network.label} ({network.chainId})
             {isSimulated && (
               <span className="badge badge-warn" style={{ marginLeft: 8 }}>
                 Simulated Demo

@@ -490,3 +490,62 @@ func (s *Server) handleV3Pull(w http.ResponseWriter, r *http.Request) {
 		"pull_base64":     b64,
 	})
 }
+
+// DeriveCommitteeRealmPath converts an oracle_v3 realm path into its sibling committee realm path when omitted.
+func DeriveCommitteeRealmPath(v3RealmPath, explicitCommittee string) string {
+	if clean := strings.TrimSpace(explicitCommittee); clean != "" {
+		return clean
+	}
+	cleanV3 := strings.TrimRight(strings.TrimSpace(v3RealmPath), "/")
+	if strings.HasSuffix(cleanV3, "/oracle_v3") {
+		return strings.TrimSuffix(cleanV3, "/oracle_v3") + "/committee"
+	}
+	return ""
+}
+
+// ParseV3SignerEndpoints parses CSV entries formatted as "signerID:pubkeyHex:cosignURL".
+func ParseV3SignerEndpoints(rawCSV, authToken string) ([]V3SignerEndpoint, error) {
+	var out []V3SignerEndpoint
+	for _, entry := range strings.Split(rawCSV, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		parts := strings.SplitN(entry, ":", 3)
+		if len(parts) != 3 {
+			return nil, fmt.Errorf("invalid v3 signer entry %q (want id:pubkey:url)", entry)
+		}
+		idVal, err := strconv.ParseUint(strings.TrimSpace(parts[0]), 10, 16)
+		if err != nil {
+			return nil, fmt.Errorf("invalid v3 signer id %q: %w", parts[0], err)
+		}
+		pub := protocol.NormalizeHex(parts[1])
+		url := strings.TrimSpace(parts[2])
+		if pub == "" || url == "" {
+			return nil, fmt.Errorf("empty pubkey or url in v3 signer entry %q", entry)
+		}
+		out = append(out, V3SignerEndpoint{
+			SignerID:  uint16(idVal),
+			PubKeyHex: pub,
+			CosignURL: url,
+			AuthToken: authToken,
+		})
+	}
+	return out, nil
+}
+
+// FetchV3CommitteeInfo queries committee.ExportCommitteeJSON() for live epoch & threshold.
+func FetchV3CommitteeInfo(ctx context.Context, httpClient *http.Client, rpcURL, committeeRealm string) (epoch uint64, threshold int, err error) {
+	raw, err := protocol.QueryRealmString(ctx, httpClient, rpcURL, committeeRealm, "ExportCommitteeJSON()")
+	if err != nil {
+		return 0, 0, err
+	}
+	var parsed struct {
+		CurrentEpoch uint64 `json:"current_epoch"`
+		Threshold    int    `json:"threshold"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return 0, 0, fmt.Errorf("decode committee json: %w", err)
+	}
+	return parsed.CurrentEpoch, parsed.Threshold, nil
+}

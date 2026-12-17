@@ -37,7 +37,7 @@ export function RoadmapPage({ onNavigateTab }: RoadmapPageProps) {
               <span className="live-dot" />
               {completedCount}/{ROADMAP_PHASES.length} Phases Shipped ({pct}%)
             </span>
-            <span className="badge badge-info mono">Phases A–G Live on Onyx</span>
+            <span className="badge badge-info mono">16/16 Packages Live on Mainnet (gnoland-1)</span>
           </div>
 
           <h1 className="landing-h1">
@@ -58,23 +58,23 @@ export function RoadmapPage({ onNavigateTab }: RoadmapPageProps) {
               <div className="kpi-sub">Deployed &amp; tested end-to-end</div>
             </div>
             <div className="kpi-card">
-              <div className="kpi-label">Live Onyx Realms</div>
+              <div className="kpi-label">Live Mainnet Packages</div>
               <div className="kpi-value mono">
-                <CountingNumber number={5} />
+                <CountingNumber number={16} />
               </div>
-              <div className="kpi-sub">oracle · vault · bolt · por · registry</div>
+              <div className="kpi-sub">6 p/* libs · 10 r/* realms on gnoland-1</div>
             </div>
             <div className="kpi-card">
               <div className="kpi-label">Next Frontier</div>
               <div className="kpi-value" style={{ fontSize: 18 }}>
-                OEV + VRF
+                5-of-9 Mesh + OEV
               </div>
-              <div className="kpi-sub">Phases H–J committee &amp; mainnet</div>
+              <div className="kpi-sub">External committee &amp; Astro Atom auctions</div>
             </div>
             <div className="kpi-card">
               <div className="kpi-label">Committee Expansion</div>
               <div className="kpi-value" style={{ fontSize: 18 }}>
-                3/3 &rarr; 5/9
+                2/3 Live &rarr; 5/9
               </div>
               <div className="kpi-sub">Open onboarding active now</div>
             </div>

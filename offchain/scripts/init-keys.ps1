@@ -2,9 +2,11 @@
 [CmdletBinding()]
 param(
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA "AstroOracle"),
-    [string]$ChainId = "onyx-1",
-    [string]$OracleRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    [string]$BoltRealm = "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
+    [string]$ChainId = "gnoland-1",
+    [string]$OracleRealm = "gno.land/r/nym-astro000/astrooracle/oracle_v2",
+    [string]$OracleV3Realm = "gno.land/r/nym-astro000/astrooracle/oracle_v3",
+    [string]$BoltRealm = "gno.land/r/nym-astro000/astrooracle/bolt_v2",
+    [string]$GnoRpc = "https://rpc.gno.land:443",
     [switch]$Force
 )
 
@@ -79,8 +81,9 @@ $envLines = @(
     "# AstroOracle Windows 24/7 Validator Environment (Non-secret paths & network settings)",
     "ASTRO_CHAIN_ID=$ChainId",
     "ASTRO_REALM_PATH=$OracleRealm",
+    "ASTRO_V3_REALM_PATH=$OracleV3Realm",
     "ASTRO_BOLT_REALM_PATH=$BoltRealm",
-    "ASTRO_GNO_RPC=https://rpc.onyx.testnets.gno.land:443",
+    "ASTRO_GNO_RPC=$GnoRpc",
     "ASTRO_FEEDS=ATOM/USD,BTC/USD,ETH/USD,GNOT/USD,USDC/USD",
     "ASTRO_SIGNER_LISTEN=127.0.0.1:8081",
     "ASTRO_BOLT_LISTEN=127.0.0.1:8090",

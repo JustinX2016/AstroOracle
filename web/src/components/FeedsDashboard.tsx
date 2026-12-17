@@ -392,7 +392,7 @@ export function FeedsDashboard({
             {bundles.length > 0 ? `${bundles.length} Live` : "Standby"}
           </div>
           <div className="kpi-sub">
-            {metrics ? `${metrics.submissionsTotal} signed submissions` : "Reading directly from Onyx RPC"}
+            {metrics ? `${metrics.submissionsTotal} signed submissions` : `Reading directly from ${network.chainId} RPC`}
           </div>
         </SpotlightCard>
       </div>

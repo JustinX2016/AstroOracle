@@ -67,35 +67,35 @@ export const ASTRO_PRODUCTS: AstroProduct[] = [
     pillar: "market-data",
     pillarLabel: "Market Data",
     status: "live",
-    statusLabel: "LIVE ON ONYX",
+    statusLabel: "LIVE ON MAINNET",
     architectureTag: "On-Demand Transaction Pull",
     summary:
-      "Users and DeFi dApps fetch fresh M-of-N signed price bundles from /api/pull and verify them atomically on-chain in GnoVM via UpdatePricePacked + GetPriceStrict — eliminating wasteful background push transactions.",
+      "Users and DeFi dApps fetch fresh M-of-N signed price bundles from /api/mainnet/pull and verify them atomically on-chain in GnoVM via oracle_v3 (VerifyAndUpdatePullBase64) or oracle_v2 (UpdatePricePacked) — eliminating wasteful background push transactions.",
     overview:
       "Instead of paying continuous block-by-block storage and transaction overhead when markets are idle, Astro Pull delivers cryptographically signed spot bundles directly alongside user transactions. DeFi borrowers, minters, and liquidators verify multi-signer Ed25519 quorum inside the exact execution frame that consumes the price.",
-    metrics: ["< 4s Edge Pull / < 1s WS", "30.99M Gas Atomic Vault", "3/3 Ed25519 Quorum"],
+    metrics: ["< 4s Edge Pull / < 1s WS", "4.23M Gas v3 Pull / 30.99M v2 Vault", "2/3 Multi-Host Quorum"],
     specs: [
-      { label: "Signing Domain", value: "ASTRO_ORACLE_V1 (SHA-256)" },
-      { label: "Atomic Call Cost", value: "30.99M gas / 76 B storage" },
+      { label: "Signing Domain", value: "ASTRO_ORACLE_V3 / ASTRO_ORACLE_V1" },
+      { label: "Atomic Call Cost", value: "4.23M gas (v3) · 30.99M gas (v2 Vault)" },
       { label: "Source Venues", value: "8 Public CEX Spot APIs" },
       { label: "Freshness Guard", value: "Configurable maxPublishAge & skew" },
     ],
     howItWorks: [
       "Off-chain signers sample 8 CEX spot markets, enforce spread limits (<= 300 bps), and sign canonical payloads.",
-      "Client SDK fetches packed_observations from /api/pull/v1/prices/<feed> with zero API keys required.",
-      "Consumer realm invokes oracle.UpdatePricePacked(cross, feedID, packedObs) before reading oracle.GetPriceStrict().",
+      "Client SDK fetches packed observations from /api/mainnet/pull/v3/pull/<feed> or /v1/prices/<feed> with zero API keys required.",
+      "Consumer realm invokes oracle_v3.VerifyAndUpdatePullBase64(...) or oracle_v2.UpdatePricePacked(...) before reading GetPriceStrict().",
     ],
     securityGuarantees: [
       "Deterministic GnoVM stdlib crypto/ed25519 verification with domain separation (chainID + realmPath).",
       "Duplicate signer rejection, monotonic timestamp anti-replay, and max future skew protection.",
       "Bounded circuit breaker halts abnormal price jumps exceeding maxDeviationBps.",
     ],
-    gnoPrimitive: "r/astrooracle/oracle_v2.UpdatePricePacked + GetPriceStrict",
-    contractPath: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    deployHeight: "1,772,678",
+    gnoPrimitive: "r/astrooracle/oracle_v3.VerifyAndUpdatePullBase64 + oracle_v2",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/oracle_v3",
+    deployHeight: "2,324,062",
     targetUseCases: ["Lending & Borrowing", "CDP Minting", "Atomic Liquidations"],
     architectureSpec:
-      "Aggregates 8 public CEX spot venues with trimmed median + 300 bps spread guard, signed over domain-separated SHA256('ASTRO_ORACLE_V1' || chainID || realmPath || feedID || price || decimals || timestamp) and verified natively with GnoVM stdlib crypto/ed25519.",
+      "Aggregates 8 public CEX spot venues with trimmed median + 300 bps spread guard, signed over domain-separated SHA256 digests and verified natively with GnoVM stdlib crypto/ed25519.",
     actionTab: "pull",
     actionLabel: "Try Pull Vault",
     codeSnippet: `// GnoVM consumer verifies fresh pull bundle + evaluates collateral atomically
@@ -108,7 +108,7 @@ if err != nil {
 }`,
     tsSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const astro = AstroOracleClient.forOnyx();
+const astro = AstroOracleClient.forMainnet();
 const { txHash } = await astro.executeWithPullViaAdena({
   caller: userAddress,
   pkgPath: vaultRealm,
@@ -120,51 +120,51 @@ const { txHash } = await astro.executeWithPullViaAdena({
   {
     id: "astro-push",
     name: "Astro Push",
-    tagline: "24/7 Heartbeat & deviation relayer with bounded RingBuffer storage deposits",
+    tagline: "24/7 Heartbeat & deviation relayer with Single-Verification Merkle Batching",
     phase: "Phase C–E · Baseline Feeds",
     pillar: "market-data",
     pillarLabel: "Market Data",
     status: "live",
-    statusLabel: "LIVE ON ONYX",
-    architectureTag: "Bounded RingBuffer Push",
+    statusLabel: "LIVE ON MAINNET",
+    architectureTag: "Merkle Batch + Bounded RingBuffer",
     summary:
-      "Maintains canonical on-chain reference feeds via batched UpdatePricesBatchPacked updates triggered by heartbeat intervals or deviation thresholds, engineered for zero unbounded AVL storage bloat.",
+      "Maintains canonical on-chain reference feeds via single-verification Merkle batching (oracle_v3.UpdateBatchBase64) and oracle_v2.UpdatePricesBatchPacked triggered by heartbeat intervals or deviation thresholds, engineered for zero unbounded AVL storage bloat.",
     overview:
-      "For protocols that require passive on-chain price availability without altering user transaction inputs, Astro Push runs a gas-calibrated 24/7 scheduled relayer that batches all stale feeds in one transaction and overwrites fixed RingBuffer slots in-place.",
-    metrics: ["158 B Delta / 5 Feeds", "63.5% Gas Saving", "Zero Unbounded AVL Growth"],
+      "For protocols that require passive on-chain price availability without altering user transaction inputs, Astro Push runs a gas-calibrated 24/7 relayer (astro-relayer-v3 on gnoland-1) that verifies one Merkle root for all 5 feeds and overwrites fixed RingBuffer slots in-place.",
+    metrics: ["~18.4M Mainnet Gas / 5 Feeds", "-84.3% vs v2 Batch Gas", "Zero Unbounded AVL Growth"],
     specs: [
-      { label: "Storage Footprint", value: "158 B / 5 feeds (RingBuffer)" },
-      { label: "Auto-Calibrated Fee", value: "0.365 GNOT per 5-feed batch" },
-      { label: "Trigger Model", value: "Heartbeat timer + deviation bps" },
-      { label: "Cadence", value: "Every 15m cron + threshold daemon" },
+      { label: "Gas Efficiency (v3)", value: "18.4M gas (0.025 GNOT) / 5 feeds" },
+      { label: "Storage Footprint", value: "Bounded RingBuffer (64 rounds/feed)" },
+      { label: "Trigger Model", value: "Heartbeat 30m + >= 50 bps deviation" },
+      { label: "Balance Guard", value: "Isolated wallet + 2.0 GNOT cutoff" },
     ],
     howItWorks: [
-      "Automated Scheduled Relayer (/api/relayer) and standalone Go relayer compare live CEX medians with Onyx state.",
-      "Only feeds breaching heartbeatSec or maxDeviationBps are packed into UpdatePricesBatchPacked.",
-      "Preallocated circular ringbuf overwrites the oldest round slot without allocating unbounded state.",
+      "Dedicated Mainnet relayer (astro-relayer-v3) compares live 2-of-3 CEX medians with on-chain oracle_v3 timestamps & prices.",
+      "When heartbeat or >= 50 bps triggers, 2-of-3 signers co-sign one Merkle root over /v3/cosign.",
+      "UpdateBatchBase64 updates all 5 feeds in 1 tx while overwriting fixed RingBuffer slots in-place.",
     ],
     securityGuarantees: [
       "Bounded state growth prevents progressive Gno.land storage-deposit cost spikes.",
-      "Multi-RPC failover broadcaster tolerates transient node disconnects cleanly.",
+      "Multi-RPC failover broadcaster & hard low-balance guard protect continuous operation.",
       "Guardian emergency pause halts stale consumption immediately via GetPriceStrict.",
     ],
-    gnoPrimitive: "r/astrooracle/oracle_v2.UpdatePricesBatchPacked + p/astrooracle/ringbuf_v2",
-    contractPath: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    deployHeight: "1,772,678",
+    gnoPrimitive: "r/astrooracle/oracle_v3.UpdateBatchBase64 + p/astrooracle/ringbuf_v2",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/oracle_v3",
+    deployHeight: "2,324,062",
     targetUseCases: ["Standard Price Queries", "Accounting & NAV", "Zero-Change Protocol Integrations"],
     architectureSpec:
-      "Preallocates fixed-capacity circular buffers (ringbuf) per feed so historical rounds overwrite oldest slots in-place (158 B steady delta across 5 feeds) alongside automated 24/7 Onyx relayer execution and 0.365 GNOT auto-calibrated batch gas.",
+      "Preallocates fixed-capacity circular buffers (ringbuf_v2) per feed so historical rounds overwrite oldest slots in-place, paired with single-verification Merkle root batching (-97.1% gas on Mainnet gnoland-1).",
     actionTab: "feeds",
     actionLabel: "Inspect Live Feeds",
     codeSnippet: `// Read-only consumer query against bounded RingBuffer history
-pd, err := oracle.GetPriceStrict("BTC/USD", 300)
+pd, err := oracle_v3.GetPriceStrict("BTC/USD", 1800)
 if err != nil {
     panic(err)
 }
 // Deterministic integer price scaled by 10^8`,
     tsSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const astro = AstroOracleClient.forOnyx();
+const astro = AstroOracleClient.forMainnet();
 const state = await astro.getOnChainState();
 console.log(state.feeds.map((f) => \`\${f.feed_id}: $\${f.formatted_price}\`));`,
   },
@@ -176,7 +176,7 @@ console.log(state.feeds.map((f) => \`\${f.feed_id}: $\${f.formatted_price}\`));`
     pillar: "capital-efficiency",
     pillarLabel: "Capital Efficiency & Safety",
     status: "live",
-    statusLabel: "LIVE ON ONYX",
+    statusLabel: "LIVE ON MAINNET",
     architectureTag: "Dual-Source CLMM Guard",
     summary:
       "Cross-validates CEX median signatures against on-chain GnoSwap v3 CLMM pool ticks using overflow-safe U128 math/bits arithmetic and harmonic liquidity floor verification.",
@@ -199,9 +199,9 @@ console.log(state.feeds.map((f) => \`\${f.feed_id}: $\${f.formatted_price}\`));`
       "Minimum harmonic liquidity check automatically ignores thin or empty DEX pools.",
       "Overflow-safe MulDiv64 bounds check every intermediate multiplication.",
     ],
-    gnoPrimitive: "p/astrooracle/types (U128) + p/astrooracle/gnoswap_twap",
-    contractPath: "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/gnoswap_twap",
-    deployHeight: "1,687,276",
+    gnoPrimitive: "p/astrooracle/types_v2 (U128) + p/astrooracle/gnoswap_twap",
+    contractPath: "gno.land/p/nym-astro000/astrooracle/gnoswap_twap",
+    deployHeight: "2,222,296",
     targetUseCases: ["Thin-Pool Spike Protection", "CEX API Halt Defense", "Margin & Perp Mark Price"],
     architectureSpec:
       "Computes 1.0001^tick prices in pure 64/128-bit integer shifts without floating point nondeterminism, enforces harmonic mean liquidity minimums, and halts anomalous updates exceeding max_deviation_bps.",
@@ -220,22 +220,22 @@ oracle.ConfigureFeedTWAP(
   {
     id: "astro-bolt",
     name: "Astro Bolt",
-    tagline: "Sub-second WebSocket & SSE signed tick stream with 2-phase Perp Commit -> Reveal on Onyx",
+    tagline: "Sub-second WebSocket & SSE signed tick stream with 2-phase Perp Commit -> Reveal",
     phase: "Phase F · High-Freq Streams",
     pillar: "market-data",
     pillarLabel: "Market Data",
     status: "live",
-    statusLabel: "LIVE ON ONYX",
+    statusLabel: "LIVE ON MAINNET",
     architectureTag: "Low-Latency Streaming Perps",
     summary:
-      "Production low-latency stream gateway (Go RFC 6455 WS + /api/bolt SSE) paired with r/astrooracle/bolt_v2 2-phase Commit -> Reveal Perp settlement on Onyx Testnet to neutralize oracle front-running.",
+      "Production low-latency stream gateway (Go RFC 6455 WS + /api/mainnet/bolt SSE) paired with r/astrooracle/bolt_v2 2-phase Commit -> Reveal Perp settlement on Gno.land Mainnet & Onyx to neutralize oracle front-running.",
     overview:
       "Perpetual futures and options protocols cannot afford toxic orderflow sniping between price emission and block confirmation. Astro Bolt separates trader commitment (Block N) from cryptographically signed tick settlement (Block >= N+1) with strict timestamp causality.",
     metrics: ["Live SSE + WS Streams", "2-Phase Commit -> Reveal", "Directional Slippage & Cancel Lock"],
     specs: [
       { label: "Stream Transport", value: "Go RFC 6455 WS & HTTP SSE" },
       { label: "Spread Quotes", value: "Mark + Bid/Ask (+/- 2 bps)" },
-      { label: "Live Onyx v2", value: "Height 1,772,690 · Parallel-Safe SettleOrder" },
+      { label: "Mainnet / Onyx v2", value: "gnoland-1 #2,222,312 · Parallel-Safe SettleOrder" },
       { label: "Security Window", value: "Min 1 block delay / 180s locked window" },
     ],
     howItWorks: [
@@ -249,11 +249,11 @@ oracle.ConfigureFeedTWAP(
       "Active settled/cancelled orders are deleted on-chain to reclaim storage deposit, keeping a bounded 32-order ring history.",
     ],
     gnoPrimitive: "r/astrooracle/bolt_v2 (CommitOrder + SettleOrder)",
-    contractPath: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
-    deployHeight: "1,772,690",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/bolt_v2",
+    deployHeight: "2,222,312",
     targetUseCases: ["Perpetual Futures (AstroDex)", "On-Chain Options", "Sub-Second Liquidations"],
     architectureSpec:
-      "Streams Ed25519 M-of-N signed ticks with mark/bid/ask bands over RFC 6455 WebSocket & SSE (/api/bolt/v1/stream) and settles AstroDex orders via CommitOrder (block N) -> SettleOrder (block N+1) with strict tick.timestamp > commit_time causality.",
+      "Streams Ed25519 M-of-N signed ticks with mark/bid/ask bands over RFC 6455 WebSocket & SSE (/api/mainnet/bolt/v1/stream) and settles AstroDex orders via CommitOrder (block N) -> SettleOrder (block N+1) with strict tick.timestamp > commit_time causality.",
     actionTab: "bolt",
     actionLabel: "Open Bolt Streams",
     codeSnippet: `// Phase 1: Trader commits directional limit intent at Block N
@@ -263,7 +263,7 @@ orderID := bolt_v2.CommitOrder(cross, "BTC/USD", "LONG", 100000000000, 100000, m
 fillPrice, notional := bolt_v2.SettleOrder(cross, orderID, packedObs)`,
     tsSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const astro = AstroOracleClient.forOnyx();
+const astro = AstroOracleClient.forMainnet();
 const stream = astro.subscribeBoltStream(["BTC/USD"], (tick) => {
   console.log(\`Mark $\${(tick.mark_price / 1e8).toFixed(2)} | Seq \${tick.stream_seq}\`);
 });`,
@@ -276,18 +276,18 @@ const stream = astro.subscribeBoltStream(["BTC/USD"], (tick) => {
     pillar: "verifiable-compute",
     pillarLabel: "Verifiable Data & RWA",
     status: "live",
-    statusLabel: "LIVE ON ONYX",
+    statusLabel: "LIVE ON MAINNET",
     architectureTag: "Reserve Backing & Mint-Guard",
     summary:
       "Verifies off-chain custodian balances, IBC-locked escrow ratios, stGNOT validator delegations, and tokenized T-Bill NAVs natively in GnoVM with automatic mint-cap circuit breakers.",
     overview:
-      "Wrapped assets, liquid staking derivatives, and tokenized real-world assets depend on verifiable solvency before new supply enters circulation. Astro PoR extends the Ed25519 quorum committee to sign structured ASTRO_POR_V1 reserve proofs guarding stGNOT/GNOT, wBTC/BTC, wUSDC/USDC, and USTB-RWA/USD on Onyx.",
-    metrics: ["Auto Mint-Guard Breaker", "4 Live Onyx Reserves", "1:1+ Backing Enforcement"],
+      "Wrapped assets, liquid staking derivatives, and tokenized real-world assets depend on verifiable solvency before new supply enters circulation. Astro PoR extends the Ed25519 quorum committee to sign structured ASTRO_POR_V1 reserve proofs guarding stGNOT/GNOT, wBTC/BTC, wUSDC/USDC, and USTB-RWA/USD across Mainnet & Onyx.",
+    metrics: ["Auto Mint-Guard Breaker", "4 Live Protected Reserves", "1:1+ Backing Enforcement"],
     specs: [
       { label: "PoR Signing Domain", value: "ASTRO_POR_V1 (SHA-256)" },
       { label: "Live Protected Pairs", value: "stGNOT, wBTC, wUSDC, USTB-RWA" },
       { label: "Circuit Breaker", value: "Auto-pause when backing < 100%" },
-      { label: "Consumer Check", value: "por.AssertMintAllowed(id, amt)" },
+      { label: "Consumer Check", value: "por_v2.AssertMintAllowed(id, amt)" },
     ],
     howItWorks: [
       "M-of-N signers attest reserves_scaled, liabilities_scaled, and nav_scaled over /api/por/v1/reserves.",
@@ -299,22 +299,22 @@ const stream = astro.subscribeBoltStream(["BTC/USD"], (tick) => {
       "Dual safety: automatic undercollateralization trip + manual Guardian/Admin circuit override.",
       "Projected post-mint liability check blocks single huge mints that would dilute backing below 100%.",
     ],
-    gnoPrimitive: "r/astrooracle/por (UpdateReservePacked + AssertMintAllowed)",
-    contractPath: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
-    deployHeight: "1,705,973",
+    gnoPrimitive: "r/astrooracle/por_v2 (UpdateReservePacked + AssertMintAllowed)",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/por_v2",
+    deployHeight: "2,222,318",
     targetUseCases: ["IBC Wrapped Tokens", "Liquid Staking (stGNOT)", "Tokenized RWA Treasuries"],
     architectureSpec:
       "Attestor module signing structured balance proofs (reserves_scaled, liabilities_scaled, nav_scaled, timestamp) over ASTRO_POR_V1 verified by active Ed25519 quorum signers before any mint transaction succeeds.",
     actionTab: "por",
     actionLabel: "Open PoR Monitor",
     codeSnippet: `// Pre-Mint Proof of Reserve Guard inside Wrapped / LST Token Realm
-ok, reason := por.AssertMintAllowed("stGNOT/GNOT", mintAmount)
+ok, reason := por_v2.AssertMintAllowed("stGNOT/GNOT", mintAmount)
 if !ok {
     panic("mint blocked by Astro PoR: " + reason)
 }`,
     tsSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const astro = AstroOracleClient.forOnyx();
+const astro = AstroOracleClient.forMainnet();
 const proof = await astro.fetchReserveProof("stGNOT/GNOT");
 console.log(\`Backing: \${(proof.backing_ratio_bps / 100).toFixed(2)}%\`);`,
   },
@@ -340,7 +340,7 @@ console.log(\`Backing: \${(proof.backing_ratio_bps / 100).toFixed(2)}%\`);`,
       { label: "Edge Endpoints", value: "/api/pull, /api/bolt, /api/por" },
     ],
     howItWorks: [
-      "Initialize AstroOracleClient.forOnyx() with built-in Onyx RPC, Realm paths, and Edge API URLs.",
+      "Initialize AstroOracleClient.forMainnet() (or forOnyx()) with built-in RPC, Realm paths, and Edge API URLs.",
       "Fetch & validate fresh quorum bundles client-side before prompting user signature in Adena.",
       "Export TM2 ABCI vm/qeval states directly into TypeScript types for Oracle, Bolt, PoR, and Registry.",
     ],
@@ -348,15 +348,15 @@ console.log(\`Backing: \${(proof.backing_ratio_bps / 100).toFixed(2)}%\`);`,
       "Client-side freshness and signer-count verification prevents broadcasting doomed transactions.",
       "Zero npm dependency supply-chain attack surface (0 high/critical CVEs).",
     ],
-    gnoPrimitive: "@astrooracle/sdk + offchain/pkg/{client,por,bolt} + /api/pull/metrics",
+    gnoPrimitive: "@astrooracle/sdk + offchain/pkg/{client,por,bolt} + /api/mainnet/pull/metrics",
     targetUseCases: ["React / Vite DeFi Frontends", "Liquidation Bots", "Validator Monitoring"],
     architectureSpec:
-      "Ships AstroOracleClient.forOnyx() pointing directly to live AstroOracle APIs (/api/pull, /api/bolt, /api/por), automatic bundle staleness & quorum checks, and TM2 ABCI vm/qeval helpers.",
+      "Ships AstroOracleClient.forMainnet() & forOnyx() pointing directly to live AstroOracle APIs (/api/mainnet/pull, /api/mainnet/bolt, /api/por), automatic bundle staleness & quorum checks, and TM2 ABCI vm/qeval helpers.",
     actionTab: "developers",
     actionLabel: "View SDK & Docs",
     codeSnippet: `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const oracle = AstroOracleClient.forOnyx();
+const oracle = AstroOracleClient.forMainnet();
 const state = await oracle.getOnChainState();
 const por = await oracle.getPoRState();`,
   },
@@ -408,11 +408,11 @@ oevAuction.ExecuteWithOEVBid(
     id: "astro-vrf",
     name: "Astro VRF",
     tagline: "Deterministic M-of-N verifiable randomness for Gno Gaming, NFTs & Raffles",
-    phase: "Phase J · Beta",
+    phase: "Phase J · Live",
     pillar: "verifiable-compute",
     pillarLabel: "Verifiable Data & RWA",
     status: "beta",
-    statusLabel: "BETA · LIVE ON ONYX",
+    statusLabel: "LIVE · MAINNET & ONYX",
     architectureTag: "Verifiable Quorum RNG",
     summary:
       "Generates unpredictable yet cryptographically verifiable random words using canonical M-of-N RFC 8032 Ed25519 quorum hashing bound to committed request height.",
@@ -434,6 +434,8 @@ oevAuction.ExecuteWithOEVBid(
       "Active queue auto-cleans on fulfillment or CancelExpiredRequest to refund GnoVM storage deposits.",
     ],
     gnoPrimitive: "r/astrooracle/vrf (RequestRandomWords + FulfillRandomWords + CancelExpiredRequest)",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/vrf",
+    deployHeight: "2,222,321",
     targetUseCases: ["Gno Gaming Loot Drops", "Fair NFT Trait Reveals", "Protocol Raffles & Lotteries"],
     architectureSpec:
       "GnoVM-native VRF lifecycle: RequestRandomWords(cross, seed, numWords, memo) commits requester + height -> committee generates sorted Ed25519 proofs via /api/vrf/v1/prove -> FulfillRandomWords verifies quorum and derives uint64 words under ASTRO_VRF_OUT_V1.",
@@ -488,11 +490,11 @@ func PerformUpkeep(cur realm, performData string) { /* execute swap */ }`,
     id: "astro-functions",
     name: "Astro Functions",
     tagline: "SSRF-guarded HTTPS JSON & typed compute oracle bridge into Gno realms",
-    phase: "Phase J · Beta",
+    phase: "Phase J · Live",
     pillar: "verifiable-compute",
     pillarLabel: "Verifiable Data & RWA",
     status: "beta",
-    statusLabel: "BETA · LIVE ON ONYX",
+    statusLabel: "LIVE · MAINNET & ONYX",
     architectureTag: "HTTPS-to-Gno Attestation Bridge",
     summary:
       "Empowers Gno smart contracts to request allowlisted HTTPS JSON APIs and typed JSONPath extractions (STRING, UINT64, INT64, BOOL) attested by an M-of-N Ed25519 committee.",
@@ -514,6 +516,8 @@ func PerformUpkeep(cur realm, performData string) { /* execute swap */ }`,
       "Timestamp spread, future-skew, and age checks prevent replay or desynchronized API tampering.",
     ],
     gnoPrimitive: "r/astrooracle/functions (SendRequest + FulfillRequest + CancelExpiredRequest)",
+    contractPath: "gno.land/r/nym-astro000/astrooracle/functions",
+    deployHeight: "2,222,324",
     targetUseCases: ["Market & RWA API Bridges", "DAO & Telemetry Triggers", "Typed Web2 Attestations"],
     architectureSpec:
       "Sandboxed SSRF-guarded worker network executing HTTPS JSONPath transforms (STRING | UINT64 | INT64 | BOOL) and signing canonical ASTRO_FUNC_V1 digests verified inside functions.gno.",
@@ -640,7 +644,7 @@ export const DEFI_USE_CASES: DeFiUseCase[] = [
       { label: "Vault Pull Gas", value: "30.99M gas" },
       { label: "Vault Storage Delta", value: "76 B" },
     ],
-    codeTitle: "demo_vault_v2.EvaluatePositionWithPull (Live on Onyx)",
+    codeTitle: "demo_vault_v2.EvaluatePositionWithPull (Live on Mainnet & Onyx)",
     code: `// Concurrent-safe M-of-N Pull verification + 75% Max LTV check
 var pd types_v2.PriceData
 var err error

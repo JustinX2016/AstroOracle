@@ -135,31 +135,6 @@ function applyEnvOverrides(list: NetworkConfig[]): NetworkConfig[] {
 
 const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   {
-    id: "onyx",
-    label: "Gno.land Onyx Testnet",
-    chainId: "onyx-1",
-    rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
-    proxyRpcPath: "/api/onyx-rpc",
-    gnowebUrl: "https://onyx.testnets.gno.land",
-    faucetUrl: "https://onyx.testnets.gno.land/faucet",
-    explorerUrl: "https://gnoscan.io",
-    oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
-    oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
-    committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
-    feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
-    vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
-    boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
-    porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
-    registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
-    vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
-    functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
-    aggregatorUrl: "/api/pull",
-    boltUrl: "/api/bolt",
-    porUrl: "/api/por",
-    vrfUrl: "/api/vrf",
-    functionsUrl: "/api/functions",
-  },
-  {
     id: "mainnet",
     label: "Gno.land Mainnet",
     chainId: "gnoland-1",
@@ -178,6 +153,31 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
     registryRealm: "gno.land/r/nym-astro000/astrooracle/registry_v2",
     vrfRealm: "gno.land/r/nym-astro000/astrooracle/vrf",
     functionsRealm: "gno.land/r/nym-astro000/astrooracle/functions",
+    aggregatorUrl: "/api/mainnet/pull",
+    boltUrl: "/api/mainnet/bolt",
+    porUrl: "/api/por",
+    vrfUrl: "/api/vrf",
+    functionsUrl: "/api/functions",
+  },
+  {
+    id: "onyx",
+    label: "Gno.land Onyx Testnet",
+    chainId: "onyx-1",
+    rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
+    proxyRpcPath: "/api/onyx-rpc",
+    gnowebUrl: "https://onyx.testnets.gno.land",
+    faucetUrl: "https://onyx.testnets.gno.land/faucet",
+    explorerUrl: "https://gnoscan.io",
+    oracleRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2",
+    oracleV3Realm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v3",
+    committeeRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/committee",
+    feeEscrowRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/fee_escrow",
+    vaultRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/demo_vault_v2",
+    boltRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/bolt_v2",
+    porRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/por",
+    registryRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/registry_v2",
+    vrfRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/vrf",
+    functionsRealm: "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/functions",
     aggregatorUrl: "/api/pull",
     boltUrl: "/api/bolt",
     porUrl: "/api/por",
@@ -211,7 +211,7 @@ const FALLBACK_NETWORKS: NetworkConfig[] = applyEnvOverrides([
   },
 ]);
 
-const STORAGE_KEY = "astrooracle_network_overrides_v10";
+const STORAGE_KEY = "astrooracle_network_overrides_v12";
 const THEME_STORAGE_KEY = "astrooracle_theme";
 const ONCHAIN_CACHE_KEY = "astrooracle_last_onchain_v1";
 
@@ -310,7 +310,7 @@ export function App() {
       : { tab: "home" as ActiveTab }
   );
   const [networks, setNetworks] = useState<NetworkConfig[]>(FALLBACK_NETWORKS);
-  const [activeNetId, setActiveNetId] = useState<string>("onyx");
+  const [activeNetId, setActiveNetId] = useState<string>("mainnet");
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
   const [selectedFeedId, setSelectedFeedId] = useState<string>(initialRoute.feedId || "GNOT/USD");
   const [selectedProductId, setSelectedProductId] = useState<string>(
@@ -321,7 +321,7 @@ export function App() {
 
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
   const [onChainState, setOnChainState] = useState<OnChainState | null>(() =>
-    readCachedOnChain("onyx", FALLBACK_NETWORKS[0].oracleRealm)
+    readCachedOnChain("mainnet", FALLBACK_NETWORKS[0].oracleRealm)
   );
   const [onChainError, setOnChainError] = useState<string | null>(null);
   const refreshInFlightRef = useRef(false);
@@ -428,7 +428,7 @@ export function App() {
     let cancelled = false;
     const loadPresets = async () => {
       let base = FALLBACK_NETWORKS;
-      let defId = "onyx";
+      let defId = "mainnet";
       try {
         const resp = await fetch("/network-config.json");
         if (resp.ok) {

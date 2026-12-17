@@ -320,7 +320,7 @@ export function SignersMonitor({
 
         {displaySigners.length === 0 ? (
           <div className="chart-empty" style={{ padding: 28 }}>
-            <div className="chart-empty-title">Syncing signers from Onyx RPC &amp; Pull-API...</div>
+            <div className="chart-empty-title">Syncing signers from Gno RPC &amp; Pull-API...</div>
           </div>
         ) : (
           <div className="grid-3">
@@ -330,7 +330,10 @@ export function SignersMonitor({
               const sv = serverTelemetryByPub.get(pubLower);
               const signedCount = t?.signedCount ?? 0;
               const isIndependentFallback =
-                pubLower.startsWith("b71595b6") || s.label.toLowerCase() === "astroteam";
+                pubLower.startsWith("b71595b6") ||
+                pubLower.startsWith("02c1c1da") ||
+                pubLower.startsWith("de9d7269") ||
+                s.label.toLowerCase().startsWith("astroteam");
 
               const modeBadge = sourceLabelAndBadge(sv?.source, isIndependentFallback);
               const nodeRegion = sv?.region && sv.region !== "unreported" ? sv.region : null;

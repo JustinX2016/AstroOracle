@@ -11,7 +11,7 @@
     "g1ecsuj0q572jr0dhu29q9njtnmw03hyu7tyyvv6",
     "g1manfred47kzduec920z88wfr64ylksmdcedlf5"
   ],
-  "updated_at": "2026-12-12T04:41:12Z",
+  "updated_at": "2026-12-17T02:35:00Z",
   "packages": [
     {
       "name": "types_v2",
@@ -23,7 +23,7 @@
       "tx_hash_hex": "0xc6049eeba801a676e8b8a819589cd755733e19792d488e2f788401351660b650",
       "gas_used": 24678111,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "ringbuf_v2",
@@ -35,7 +35,7 @@
       "tx_hash_hex": "0x73efa3aaf2586825eccb9207adee5d4ac1a5ef6cba2dd6aefc6f2a2bf48eae44",
       "gas_used": 11059454,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "codec_v3",
@@ -47,7 +47,7 @@
       "tx_hash_hex": "0x4cd1704744a94f7c7001fa0a1139877f98d4fcf53900657c1fe49285d6716226",
       "gas_used": 25885262,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "verifier_v3",
@@ -59,7 +59,7 @@
       "tx_hash_hex": "0x7e43341f5aa6ef2ea81f1789a8c776c04f151e551617b6e3095bd445569dbf5e",
       "gas_used": 24022362,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "verifier_v2",
@@ -71,7 +71,7 @@
       "tx_hash_hex": "0x260d0c3f355a37e255db11559a956a88a927b8a137922ac3066ccbe814d3e52d",
       "gas_used": 15970877,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "gnoswap_twap",
@@ -83,7 +83,7 @@
       "tx_hash_hex": "0xb1adb4c35327606ca9f6be0f3e095216058d84a76f296fe6a9638ac71a49bfab",
       "gas_used": 14997093,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "committee",
@@ -95,7 +95,7 @@
       "tx_hash_hex": "0x555b9868ce2ef19f611ba3e4f6ea0931f8d6a43063c38e89c087a2d051a5d4b6",
       "gas_used": 18988347,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "fee_escrow",
@@ -107,19 +107,19 @@
       "tx_hash_hex": "0x20ead109f51c5ab85389e349f71c34400f9142ae54a6f06f38bd4c543b9316e8",
       "gas_used": 20986933,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "oracle_v3",
       "kind": "r",
       "stack": "v3 Core",
       "pkg_path": "gno.land/r/nym-astro000/astrooracle/oracle_v3",
-      "height": 2222305,
-      "tx_hash_b64": "X3doP+AQKX03xK4Rl1dDtvzlaaG1hFe0WZby2QbjFyc=",
-      "tx_hash_hex": "0x5f77683fe010297d37c4ae11975743b6fce569a1b58457b45996f2d906e31727",
-      "gas_used": 40539947,
-      "gas_fee": "55675ugnot",
-      "status": "inert"
+      "height": 2324062,
+      "tx_hash_b64": "98s8jBC+LX0L8fyRueh9swX5C42HJygIKvrq90huguc=",
+      "tx_hash_hex": "0xf7cb3c8c10be2d7d0bf1fc91b9e87db305f90b8d872728082afaeaf7486e82e7",
+      "gas_used": 40546787,
+      "gas_fee": "80000ugnot",
+      "status": "active"
     },
     {
       "name": "oracle_v2",
@@ -131,7 +131,7 @@
       "tx_hash_hex": "0x4a4d9b5623b4d20fd3388cb472a7e6a4e5d081e0ede466516078d969ba6dd09b",
       "gas_used": 50677421,
       "gas_fee": "68347ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "bolt_v2",
@@ -143,7 +143,7 @@
       "tx_hash_hex": "0xf01eafacc4f821dc622aa67cd141af653cca0907200324091428082515ec25c2",
       "gas_used": 20861463,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "registry_v2",
@@ -155,7 +155,7 @@
       "tx_hash_hex": "0x2b789308902b19233b6150586d34e6b0835730cff55ef095847b3619da7d90cd",
       "gas_used": 23834643,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "por_v2",
@@ -167,7 +167,7 @@
       "tx_hash_hex": "0x3c901bbdc079f987bed734c28c809768e3e12824bf7778de4ba1a61c5b8dae65",
       "gas_used": 28025436,
       "gas_fee": "40032ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "vrf",
@@ -179,7 +179,7 @@
       "tx_hash_hex": "0x5d07a4f947ec841e2a3577e08594d9717d1cf9882ee4a5f77b7e7722192909b3",
       "gas_used": 30884477,
       "gas_fee": "43606ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "functions",
@@ -191,7 +191,7 @@
       "tx_hash_hex": "0x719622f28549b5cfcc05f24dc4235df57917c836766d4ce419846f8bae432ef5",
       "gas_used": 33841218,
       "gas_fee": "47302ugnot",
-      "status": "inert"
+      "status": "active"
     },
     {
       "name": "demo_vault_v2",
@@ -203,7 +203,7 @@
       "tx_hash_hex": "0xa5763eeb37eeb4e303a939e6e90b8a1e73aea133440757a9ad3eadd07523bd96",
       "gas_used": 11465648,
       "gas_fee": "40000ugnot",
-      "status": "inert"
+      "status": "active"
     }
   ]
 }

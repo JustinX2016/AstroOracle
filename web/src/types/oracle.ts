@@ -133,6 +133,7 @@ export interface AggregatorHealth {
   realm_path: string;
   threshold: number;
   allowed_signers: number;
+  online_signers?: number;
 }
 
 export interface ParsedMetrics {
@@ -237,6 +238,7 @@ export interface BoltHealth {
   bolt_realm: string;
   threshold: number;
   allowed_signers: number;
+  active_feeds?: number;
 }
 
 export interface SignedPoRAttestation {

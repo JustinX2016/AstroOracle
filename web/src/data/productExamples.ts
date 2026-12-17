@@ -573,11 +573,11 @@ func ValidateTickAgainstSpot(avgTick int32, cexMedianScaled uint64) bool {
         id: "bolt-gno",
         tabLabel: "GnoVM Commit-Reveal",
         language: "gno",
-        title: "2-Phase Perpetual Commit -> Reveal Settlement on Onyx",
+        title: "2-Phase Perpetual Commit -> Reveal Settlement on Gno.land",
         description:
           "Eliminate toxic oracle front-running by splitting order submission (Block N) from causal Bolt tick settlement (Block >= N+1).",
         prerequisites: [
-          "Live Bolt realm deployed on Onyx",
+          "Live Bolt realm deployed (gnoland-1 or onyx-1)",
           "Minimum 1-block commit delay & 180s settlement window",
         ],
         buildCode: (ctx) => `package astrodex_adapter

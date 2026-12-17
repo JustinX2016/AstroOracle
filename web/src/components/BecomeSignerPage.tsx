@@ -446,7 +446,7 @@ cd offchain/deploy && docker compose -f docker-compose.validator.yml up -d --bui
               disabled={submitting || !isValidKey || alreadyActiveSigner}
             >
               <UserPlus size={14} />
-              {submitting ? "Broadcasting to Onyx..." : "Submit Application via Adena"}
+              {submitting ? `Broadcasting to ${network.chainId}...` : "Submit Application via Adena"}
             </button>
 
             <button

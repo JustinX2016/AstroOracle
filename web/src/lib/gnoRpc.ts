@@ -46,9 +46,9 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
   const candidates: string[] = [];
   const aggUrl = net.aggregatorUrl ? net.aggregatorUrl.replace(/\/+$/, "") : "";
   const skipLocalAgg = !import.meta.env.DEV && isPublicHostname() && isLocalUrl(aggUrl);
-  // Only onyx-1 can route through the VPS /api/pull/v1/rpc cache proxy;
-  // mainnet (gnoland-1) and local devnet must hit their own RPC endpoints directly.
-  const canUsePullRpcProxy = net.id === "onyx" || net.chainId === "onyx-1";
+  // Route gnoland-1 and onyx-1 through their Pull-API /v1/rpc proxy when non-local, falling back to net.rpcUrl.
+  const canUsePullRpcProxy =
+    net.id === "mainnet" || net.chainId === "gnoland-1" || net.id === "onyx" || net.chainId === "onyx-1";
 
   if (import.meta.env.DEV) {
     // Prefer local Vite proxy during dev to avoid browser CORS blocks on non-CORS nodes.
@@ -62,7 +62,7 @@ function buildEndpointCandidates(net: NetworkConfig): string[] {
       candidates.push(net.rpcUrl.replace(/\/+$/, ""));
     }
   } else {
-    // In production static hosting, prefer edge-cached Pull-API /v1/rpc proxy first for onyx-1.
+    // In production static hosting, prefer same-origin Pull-API /v1/rpc proxy first (falls back to direct RPC).
     if (canUsePullRpcProxy && aggUrl && !skipLocalAgg) {
       candidates.push(`${aggUrl}/v1/rpc`);
     }

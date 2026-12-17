@@ -3,6 +3,7 @@ bin/
 bin-e2e/
 build/
 offchain/bin/
+offchain/bin-linux/
 offchain/bin-e2e/
 *.exe
 *.dll

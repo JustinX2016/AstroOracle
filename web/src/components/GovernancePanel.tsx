@@ -55,6 +55,33 @@ export function GovernancePanel({
 
   useEffect(() => {
     let cancelled = false;
+    if (network.id === "mainnet") {
+      fetch("/api/mainnet/relayer/health", { cache: "no-store" })
+        .then(async (resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return (await resp.json()) as { balance_ugnot?: number; balance_known?: boolean };
+        })
+        .then((d) => {
+          if (!cancelled && typeof d.balance_ugnot === "number" && (d.balance_known ?? true)) {
+            setRelayerUgnot(BigInt(Math.max(0, Math.floor(d.balance_ugnot))));
+          } else if (!cancelled && onChainState?.admin) {
+            void fetchAccountUgnotBalance(network, onChainState.admin)
+              .then((bal) => {
+                if (!cancelled) setRelayerUgnot(bal);
+              })
+              .catch(() => {
+                if (!cancelled) setRelayerUgnot(null);
+              });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setRelayerUgnot(null);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const gasAddress =
       (import.meta.env.VITE_RELAYER_ADDRESS as string | undefined)?.trim() ||
       onChainState?.admin ||
@@ -81,12 +108,15 @@ export function GovernancePanel({
     return `${whole.toString()}.${cents.toString().padStart(2, "0")}`;
   };
 
+  const relayerLowThreshold = network.id === "mainnet" ? 2_000_000n : 15_000_000n;
+  const relayerHealthyThreshold = network.id === "mainnet" ? 5_000_000n : 50_000_000n;
+
   const relayerBadgeClass =
     relayerUgnot === null
       ? ""
-      : relayerUgnot >= 50_000_000n
+      : relayerUgnot >= relayerHealthyThreshold
       ? "badge-ok"
-      : relayerUgnot >= 15_000_000n
+      : relayerUgnot >= relayerLowThreshold
       ? "badge-warn"
       : "badge-err";
 
@@ -225,9 +255,9 @@ export function GovernancePanel({
             <span
               className={`badge ${relayerBadgeClass}`}
               title={
-                relayerUgnot < 15_000_000n
+                relayerUgnot < relayerLowThreshold
                   ? "Relayer GNOT gas balance is low — top up to keep scheduled heartbeats running"
-                  : "Scheduled Onyx heartbeat relayer GNOT balance"
+                  : `Scheduled ${network.label} heartbeat relayer GNOT balance`
               }
             >
               <Fuel size={12} />

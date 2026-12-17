@@ -73,6 +73,10 @@ function deriveDefaultWsUrl(boltBase: string): string {
   if (/^http:\/\//i.test(boltBase)) {
     return `${boltBase.replace(/^http:\/\//i, "ws://")}/v1/bolt/ws`;
   }
+  if (boltBase.startsWith("/") && typeof window !== "undefined" && window.location?.host) {
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${wsProto}//${window.location.host}${boltBase}/v1/bolt/ws`;
+  }
   return "ws://127.0.0.1:8090/v1/bolt/ws";
 }
 const LEVERAGE_PRESETS = [
@@ -498,13 +502,13 @@ export function BoltStreamsView({
 
   const sdkSnippet = `import { AstroOracleClient } from "@astrooracle/sdk";
 
-const astro = AstroOracleClient.forOnyx();
+const astro = ${network.id === "mainnet" ? "AstroOracleClient.forMainnet()" : "AstroOracleClient.forOnyx()"};
 // 1) Subscribe to live signed Bolt ticks (HTTP SSE or Go RFC 6455 WS)
 const stop = astro.subscribeBoltStream("BTC/USD", async (tick) => {
   console.log(\`[Bolt] Mark $\${(tick.mark_price / 1e8).toFixed(2)}\`);
 });
 
-// 2) Phase 1 CommitOrder -> Phase 2 SettleOrder on Onyx (bolt_v2)
+// 2) Phase 1 CommitOrder -> Phase 2 SettleOrder on ${network.chainId} (bolt_v2)
 const commitMsg = astro.buildBoltV2CommitMessage({
   caller: traderAddress,
   feedID: "BTC/USD",
@@ -529,7 +533,7 @@ const settleMsg = astro.buildBoltV2SettleMessage({
         <div className="bolt-banner-top">
           <div>
             <div className="hero-eyebrow" style={{ marginBottom: 4 }}>
-              <Radio size={12} /> Phase F · Live on Onyx Testnet ({network.chainId})
+              <Radio size={12} /> Phase F · Live on {network.label} ({network.chainId})
             </div>
             <h1 className="hero-title" style={{ fontSize: 22 }}>
               Astro Bolt — High-Frequency Perp Streams
@@ -985,12 +989,12 @@ const settleMsg = astro.buildBoltV2SettleMessage({
         </div>
       </div>
 
-      {/* Live On-Chain Onyx Bolt v2 Orders Table */}
+      {/* Live On-Chain Bolt v2 Orders Table */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
             <Activity size={16} color="var(--brand-light)" />
-            Live Onyx Bolt v2 Settlement Ledger ({allOrders.length} shown &middot;{" "}
+            Live {network.label} Bolt v2 Settlement Ledger ({allOrders.length} shown &middot;{" "}
             {boltState?.active_count ?? pendingOrders.length} active / 32 recent ring)
           </div>
           <span className="mono small muted">

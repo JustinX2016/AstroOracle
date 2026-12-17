@@ -59,6 +59,26 @@ export function ProductDetailView({
     setActiveExampleIdx(0);
   }, [product.id]);
 
+  const resolveContractPath = (): string | undefined => {
+    if (!product.contractPath) return undefined;
+    if (product.id === "astro-pull") return network.oracleV3Realm || network.oracleRealm;
+    if (product.id === "astro-push") return network.oracleV3Realm || network.oracleRealm;
+    if (product.id === "astro-bolt") return network.boltRealm || product.contractPath;
+    if (product.id === "astro-por") return network.porRealm || product.contractPath;
+    if (product.id === "astro-vrf") return network.vrfRealm || product.contractPath;
+    if (product.id === "astro-functions") return network.functionsRealm || product.contractPath;
+    if (product.id === "astro-twap") {
+      const prefix = network.oracleRealm.startsWith("gno.land/r/nym-astro000/")
+        ? "gno.land/p/nym-astro000/astrooracle/gnoswap_twap"
+        : network.id === "local"
+        ? "gno.land/p/astrooracle/gnoswap_twap"
+        : "gno.land/p/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/gnoswap_twap";
+      return prefix;
+    }
+    return product.contractPath;
+  };
+  const resolvedContractPath = resolveContractPath();
+
   const ctx: ProductExampleContext = {
     chainId: network.chainId,
     rpcUrl: network.rpcUrl,
@@ -424,11 +444,11 @@ export function ProductDetailView({
             </div>
           </div>
 
-          {product.contractPath && (
+          {resolvedContractPath && (
             <div className="stat-pill" style={{ marginTop: 10 }}>
               <div className="row-gap" style={{ justifyContent: "space-between" }}>
-                <div className="stat-pill-label">Live Onyx Realm ({network.chainId})</div>
-                {product.deployHeight && (
+                <div className="stat-pill-label">Live {network.label} Realm ({network.chainId})</div>
+                {product.deployHeight && network.id === "mainnet" && (
                   <span className="mono small" style={{ color: "var(--emerald)" }}>
                     Height #{product.deployHeight}
                   </span>
@@ -436,12 +456,12 @@ export function ProductDetailView({
               </div>
               <div className="row-gap" style={{ justifyContent: "space-between", marginTop: 4 }}>
                 <code className="mono small" style={{ wordBreak: "break-all" }}>
-                  {product.contractPath}
+                  {resolvedContractPath}
                 </code>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => void copyText("Contract Path", product.contractPath!)}
+                  onClick={() => void copyText("Contract Path", resolvedContractPath)}
                 >
                   <Copy size={12} />
                 </button>

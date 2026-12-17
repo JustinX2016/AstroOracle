@@ -17,9 +17,10 @@ import {
 } from "lucide-react";
 import { formatFixed } from "../lib/format";
 import { AnimatedTabs } from "./animate-ui";
-import type { ActiveTab, AggregatorHealth, OnChainState } from "../types/oracle";
+import type { ActiveTab, AggregatorHealth, NetworkConfig, OnChainState } from "../types/oracle";
 
 interface HybridArchitectureDiagramProps {
+  network?: NetworkConfig;
   onChainState: OnChainState | null;
   aggHealth?: AggregatorHealth | null;
   onNavigateTab: (tab: ActiveTab) => void;
@@ -43,6 +44,7 @@ interface NodeDetails {
 }
 
 export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps> = ({
+  network,
   onChainState,
   aggHealth,
   onNavigateTab,
@@ -51,7 +53,11 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
   const [mode, setMode] = useState<ArchMode>("hybrid");
   const [selectedNode, setSelectedNode] = useState<NodeKey>("pull");
 
-  const threshold = onChainState?.threshold ?? aggHealth?.threshold ?? 3;
+  const chainLabel = network?.label || "Gno.land Mainnet";
+  const chainId = network?.chainId || "gnoland-1";
+  const pullBase = network?.aggregatorUrl || "/api/mainnet/pull";
+  const boltBase = network?.boltUrl || "/api/mainnet/bolt";
+  const threshold = onChainState?.threshold ?? aggHealth?.threshold ?? 2;
   const signerCount = onChainState?.signer_count ?? aggHealth?.allowed_signers ?? 3;
   const blockHeight = onChainState?.block_height ?? 0;
 
@@ -73,15 +79,15 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
     },
     signers: {
       title: "M-of-N Ed25519 Quorum Signers",
-      primitive: `${threshold}/${signerCount} Quorum · SHA256(ASTRO_ORACLE_V1 | ASTRO_POR_V1)`,
+      primitive: `${threshold}/${signerCount} Quorum · SHA256(ASTRO_ORACLE_V3 | V1 | POR_V1)`,
       description:
-        "Independent signer workers produce canonical domain-separated Ed25519 signatures bound to Onyx chainID and target realm paths.",
+        `Independent signer workers produce canonical domain-separated Ed25519 signatures bound to ${chainId} and target realm paths.`,
       ctaLabel: "Open Signer Monitor",
       ctaTab: "signers",
     },
     pull: {
       title: "On-Demand Pull & Astro Bolt Streams",
-      primitive: "/api/pull + /api/bolt SSE/WS -> UpdatePricePacked",
+      primitive: `${pullBase} + ${boltBase} -> UpdateBatchBase64 / UpdatePricePacked`,
       description:
         "Users and liquidators attach packed Ed25519 observations inside their own MsgCall with zero idle background push gas (< 4s Pull / < 200ms Go WS).",
       ctaLabel: "Open Bolt Streams",
@@ -89,22 +95,22 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
     },
     push: {
       title: "24/7 Scheduled Heartbeat Push Relayer",
-      primitive: "/api/relayer Cron + Go Relayer -> UpdatePricesBatchPacked",
+      primitive: "astro-relayer-v3 -> oracle_v3.UpdateBatchBase64",
       description:
-        "Monitors heartbeat & deviation triggers across Onyx feeds, batching stale markets into one gas-calibrated transaction (158 B delta / 0.365 GNOT).",
+        `Monitors heartbeat & deviation triggers across ${chainId} feeds, batching all 5 markets via single Merkle verification (~18.4M Mainnet gas / 0.025 GNOT on v3) plus bounded RingBuffer v2 fallback.`,
       ctaLabel: "Inspect Batch Feeds",
       ctaTab: "feeds",
     },
     gnovm: {
       title: "On-Chain GnoVM Deterministic Verifier Core",
-      primitive: "r/oracle_v2 · r/bolt_v2 · r/por · p/ringbuf_v2 · p/gnoswap_twap",
+      primitive: "r/oracle_v3 · r/oracle_v2 · r/bolt_v2 · r/por_v2 · p/gnoswap_twap",
       description:
         "Validates native stdlib crypto/ed25519 signatures, monotonic timestamps, GnoSwap v3 CLMM U128 TWAP sanity, and RingBuffer bounded deposits.",
       ctaLabel: "Governance & Guards",
       ctaTab: "governance",
     },
     consumers: {
-      title: "Onyx DeFi, Perps & RWA Consumers",
+      title: `${chainLabel} DeFi, Perps & RWA Consumers`,
       primitive: "demo_vault_v2 · AstroDex Bolt Perps · PoR Mint-Guard",
       description:
         "Read verified prices atomically via GetPriceStrict(), settle 2-phase perp orders without front-running, and enforce >= 100% PoR collateral backing.",
@@ -138,7 +144,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
         <div className="row-gap" style={{ gap: 8 }}>
           <span className="arch-live-badge mono">
             <span className="live-dot" />
-            {blockHeight > 0 ? `Onyx #${blockHeight.toLocaleString()}` : "onyx-1"}
+            {blockHeight > 0 ? `${chainId} #${blockHeight.toLocaleString()}` : chainId}
           </span>
           {sampleFeed?.has_price && (
             <span className="arch-live-badge mono">
@@ -343,7 +349,7 @@ export const HybridArchitectureDiagram: React.FC<HybridArchitectureDiagramProps>
         <div className="arch-zone arch-zone-gno">
           <div className="arch-zone-label">
             <ShieldCheck size={12} color="var(--emerald)" />
-            <span>3 · On-Chain GnoVM (onyx-1)</span>
+            <span>3 · On-Chain GnoVM ({chainId})</span>
           </div>
 
           <button

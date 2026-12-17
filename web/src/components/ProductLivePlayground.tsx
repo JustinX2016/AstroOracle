@@ -202,7 +202,7 @@ export function ProductLivePlayground({
     productId === "astro-automation" ||
     productId === "astro-functions"
       ? "Interactive Spec Simulator"
-      : "Live Onyx Sandbox";
+      : `Live ${network.label} Sandbox`;
 
   return (
     <SpotlightCard className="card" glowColor="rgba(8,71,247,0.18)">
@@ -213,7 +213,7 @@ export function ProductLivePlayground({
         </div>
         <span
           className={`badge mono ${
-            headerBadge === "Live Onyx Sandbox" ? "status-pill-live" : "badge-info"
+            headerBadge !== "Interactive Spec Simulator" ? "status-pill-live" : "badge-info"
           }`}
         >
           {headerBadge}
@@ -375,7 +375,7 @@ export function ProductLivePlayground({
                 <div className="row-gap" style={{ justifyContent: "space-between" }}>
                   <div className="row-gap">
                     <TokenAvatar feedId={pushFeed} size="sm" />
-                    <strong>Canonical Onyx RingBuffer Inspector</strong>
+                    <strong>Canonical {network.chainId} RingBuffer Inspector</strong>
                   </div>
                   <button
                     type="button"
@@ -442,7 +442,7 @@ export function ProductLivePlayground({
                       ? isFresh
                         ? `GetPriceStrict("${pushFeed}", ${maxAgeNum}) PASSES on-chain (${ageSec}s old <= ${maxAgeNum}s limit)`
                         : `GetPriceStrict("${pushFeed}", ${maxAgeNum}) would revert (age ${ageSec}s > ${maxAgeNum}s or paused)`
-                      : "Waiting for Onyx RPC sync..."}
+                      : `Waiting for ${network.chainId} RPC sync...`}
                   </span>
                 </div>
                 {offchain && (
@@ -754,7 +754,7 @@ export function ProductLivePlayground({
                     </button>
                   ))}
                   <span className="small muted mono" style={{ marginLeft: "auto" }}>
-                    {boltState ? `${boltState.settled_count} settled on Onyx` : "2-Phase Commit-Reveal"}
+                    {boltState ? `${boltState.settled_count} settled on ${network.chainId}` : "2-Phase Commit-Reveal"}
                   </span>
                 </div>
 

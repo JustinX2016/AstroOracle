@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
@@ -15,9 +15,11 @@ import {
   Github,
   Layers,
   Lock,
+  Maximize2,
   ShieldCheck,
   Sparkles,
   UserPlus,
+  X,
   Zap,
 } from "lucide-react";
 import { ASTRO_PRODUCTS, DEFI_USE_CASES } from "../data/products";
@@ -59,10 +61,21 @@ interface LandingHomeProps {
   onNotify: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
+interface LightboxVisual {
+  src: string;
+  title: string;
+  caption: string;
+}
+
 const USE_CASE_TABS = DEFI_USE_CASES.map((u) => ({
   id: u.id,
   label: u.label,
 }));
+
+const ARCH_VIEW_TABS = [
+  { id: "visual", label: "Architecture Diagram" },
+  { id: "interactive", label: "Interactive Telemetry Flow" },
+];
 
 const LIVE_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status !== "roadmap");
 const ROADMAP_PRODUCTS = ASTRO_PRODUCTS.filter((p) => p.status === "roadmap");
@@ -79,168 +92,256 @@ export function LandingHome({
   onSelectFeedAndOpen,
   onNotify,
 }: LandingHomeProps) {
-  const [activeUseCaseId, setActiveUseCaseId] = useState<(typeof DEFI_USE_CASES)[number]["id"]>("lending");
+  const [activeUseCaseId, setActiveUseCaseId] =
+    useState<(typeof DEFI_USE_CASES)[number]["id"]>("lending");
+  const [archViewMode, setArchViewMode] = useState<"visual" | "interactive">("visual");
+  const [lightboxImage, setLightboxImage] = useState<LightboxVisual | null>(null);
 
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxImage(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage]);
+
+  const isVi = locale === "vi";
   const heroCopy = UI_COPY[locale].hero;
   const feeds = onChainState?.feeds ?? [];
+  const bundleList = bundles ?? [];
   const latestBlock = chainStatus?.latestBlockHeight ?? onChainState?.block_height ?? 0;
   const activeUseCase =
     DEFI_USE_CASES.find((u) => u.id === activeUseCaseId) ?? DEFI_USE_CASES[0];
-  const pullLiveCount = bundles?.length ?? 0;
+  const pullLiveCount = bundleList.length;
+
+  const isMainnet = network.id === "mainnet" || network.chainId === "gnoland-1";
+  const hasOnChainSigners = Boolean(onChainState && onChainState.signer_count > 0);
+  const quorumBadgeText = hasOnChainSigners
+    ? `Quorum ${onChainState!.threshold}/${onChainState!.signer_count} Ed25519`
+    : aggHealth
+    ? `Edge Quorum ${aggHealth.threshold}/${aggHealth.allowed_signers} Ed25519`
+    : "Quorum 3/4 Ed25519";
+
+  const tickerItems =
+    feeds.length > 0
+      ? feeds.map((f) => ({
+          feed_id: f.feed_id,
+          priceText: f.has_price ? `$${formatFixed(f.price, f.decimals)}` : "Pending",
+          tagText: `#${f.round_id}`,
+        }))
+      : bundleList.slice(0, 5).map((b) => ({
+          feed_id: b.feed_id,
+          priceText: `$${formatFixed(b.median_price, b.decimals)}`,
+          tagText: "Pull Live",
+        }));
+
+  const openVisual = (src: string, title: string, caption: string) => {
+    setLightboxImage({ src, title, caption });
+  };
 
   return (
     <div className="landing-stack">
-      {/* Hero with Animate UI StarsBackground */}
-      <StarsBackground className="landing-hero">
-        <div className="hero-inner">
-          <div className="hero-badges-row">
-            <button
-              type="button"
-              className="hero-status-pill"
-              onClick={() => onNavigateTab("feeds")}
-            >
-              <span className={chainStatus || onChainState ? "live-dot" : "live-dot-off"} />
-              <span>{heroCopy.liveOn} {network.chainId}</span>
-              {latestBlock > 0 && (
-                <>
-                  <span className="muted">·</span>
-                  <SlidingNumber number={latestBlock} prefix="#" />
-                </>
-              )}
-              <ArrowRight size={12} />
-            </button>
+      {/* Chapter 01 — Hero Split & Live Market Strip */}
+      <div>
+        <StarsBackground className="landing-hero">
+          <div className="hero-inner">
+            <div className="hero-split">
+              <div className="hero-copy-col">
+                <div className="hero-badges-row">
+                  <button
+                    type="button"
+                    className="hero-status-pill"
+                    onClick={() => onNavigateTab("feeds")}
+                  >
+                    <span className={chainStatus || onChainState ? "live-dot" : "live-dot-off"} />
+                    <span>
+                      {heroCopy.liveOn} {network.chainId}
+                    </span>
+                    {latestBlock > 0 && (
+                      <>
+                        <span className="muted">·</span>
+                        <SlidingNumber number={latestBlock} prefix="#" />
+                      </>
+                    )}
+                    <ArrowRight size={12} />
+                  </button>
 
-            <span className="badge badge-info mono">
-              Quorum {onChainState ? `${onChainState.threshold}/${onChainState.signer_count}` : "3/3"} Ed25519
-            </span>
+                  {isMainnet && (
+                    <button
+                      type="button"
+                      className="badge badge-ok mono"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => onNavigateTab("status")}
+                    >
+                      <CheckCircle2 size={11} />
+                      16/16 Live · nym-astro000
+                    </button>
+                  )}
 
-            {aggHealth && (
-              <button
-                type="button"
-                className="badge badge-ok mono"
-                style={{ cursor: "pointer" }}
-                onClick={() => onNavigateTab("pull")}
-              >
-                <span className="live-dot" />
-                {heroCopy.pullLive}{pullLiveCount > 0 ? ` · ${pullLiveCount} feeds` : ""}
-              </button>
+                  <span className="badge badge-info mono">{quorumBadgeText}</span>
+
+                  {aggHealth && (
+                    <button
+                      type="button"
+                      className="badge badge-ok mono"
+                      style={{ cursor: "pointer" }}
+                      onClick={() => onNavigateTab("pull")}
+                    >
+                      <span className="live-dot" />
+                      {heroCopy.pullLive}
+                      {pullLiveCount > 0 ? ` · ${pullLiveCount} feeds` : ""}
+                    </button>
+                  )}
+                </div>
+
+                <h1 className="landing-h1">
+                  <GradientText>{heroCopy.titleGradient}</GradientText>
+                  <br />
+                  {heroCopy.titleRest}
+                </h1>
+
+                <p className="landing-lead">{heroCopy.lead}</p>
+
+                <div className="hero-cta-row">
+                  <RippleButton variant="primary" onClick={() => onNavigateTab("products")}>
+                    <Boxes size={15} />
+                    {heroCopy.ctaProducts}
+                    <ArrowRight size={14} />
+                  </RippleButton>
+
+                  <RippleButton variant="secondary" onClick={() => onNavigateTab("feeds")}>
+                    <Activity size={15} color="var(--cyan)" />
+                    {heroCopy.ctaFeeds}
+                  </RippleButton>
+
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onNavigateTab("pull")}
+                  >
+                    <Zap size={14} color="var(--amber)" /> {heroCopy.ctaPull}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => onNavigateTab("developers")}
+                  >
+                    <Code2 size={14} /> {heroCopy.ctaDocs}
+                  </button>
+                </div>
+              </div>
+
+              <div className="hero-visual-col">
+                <button
+                  type="button"
+                  className="home-visual-frame"
+                  onClick={() =>
+                    openVisual(
+                      "/visuals/hero-oracle-core.png",
+                      "AstroOracle Cryptographic Core",
+                      "Suspended sapphire-blue astrolabe and faceted prism core synchronizing multi-source streams into Gno.land Mainnet (gnoland-1) and Onyx."
+                    )
+                  }
+                >
+                  <img
+                    src="/visuals/hero-oracle-core.png"
+                    alt="AstroOracle Cryptographic Astrolabe Core"
+                    className="home-visual-img"
+                    loading="eager"
+                  />
+                  <div className="home-visual-bar">
+                    <span className="mono">AstroOracle · gnoland-1 &amp; onyx-1</span>
+                    <span className="home-visual-zoom-pill">
+                      <Maximize2 size={10} /> {isVi ? "Phóng to" : "Expand"}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {tickerItems.length > 0 && (
+              <div className="ticker-strip" aria-label="Live Oracle feed prices">
+                {tickerItems.map((item) => (
+                  <button
+                    key={item.feed_id}
+                    type="button"
+                    className="ticker-pill"
+                    onClick={() => onSelectFeedAndOpen(item.feed_id)}
+                  >
+                    <TokenAvatar feedId={item.feed_id} size="sm" />
+                    <div className="ticker-pill-info">
+                      <div className="ticker-pill-id">{item.feed_id}</div>
+                      <div className="ticker-pill-price mono">{item.priceText}</div>
+                    </div>
+                    <span className="ticker-pill-round mono">{item.tagText}</span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
+        </StarsBackground>
 
-          <h1 className="landing-h1">
-            <GradientText>{heroCopy.titleGradient}</GradientText>
-            <br />
-            {heroCopy.titleRest}
-          </h1>
-
-          <p className="landing-lead">{heroCopy.lead}</p>
-
-          <div className="hero-cta-row">
-            <RippleButton variant="primary" onClick={() => onNavigateTab("products")}>
-              <Boxes size={15} />
-              {heroCopy.ctaProducts}
-              <ArrowRight size={14} />
-            </RippleButton>
-
-            <RippleButton variant="secondary" onClick={() => onNavigateTab("feeds")}>
-              <Activity size={15} color="var(--cyan)" />
-              {heroCopy.ctaFeeds}
-            </RippleButton>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onNavigateTab("pull")}
-            >
-              <Zap size={14} color="var(--amber)" /> {heroCopy.ctaPull}
-            </button>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onNavigateTab("developers")}
-            >
-              <Code2 size={14} /> {heroCopy.ctaDocs}
-            </button>
-          </div>
-
-          {/* Live Clickable Ticker Strip */}
-          {feeds.length > 0 && (
-            <div className="ticker-strip" aria-label="Live Onyx feed prices">
-              {feeds.map((f) => (
-                <button
-                  key={f.feed_id}
-                  type="button"
-                  className="ticker-pill"
-                  onClick={() => onSelectFeedAndOpen(f.feed_id)}
-                >
-                  <TokenAvatar feedId={f.feed_id} size="sm" />
-                  <div className="ticker-pill-info">
-                    <div className="ticker-pill-id">{f.feed_id}</div>
-                    <div className="ticker-pill-price mono">
-                      {f.has_price ? `$${formatFixed(f.price, f.decimals)}` : "Pending"}
-                    </div>
-                  </div>
-                  <span className="ticker-pill-round mono">#{f.round_id}</span>
-                </button>
-              ))}
+        {/* Hero KPI Strip */}
+        <div className="kpi-grid" style={{ marginTop: 18 }}>
+          <SpotlightCard className="kpi-card" delay={0.02} glowColor="rgba(16,185,129,0.16)">
+            <div className="kpi-label">
+              <span>oracle_v3 Merkle Batch</span>
+              <Zap size={13} color="var(--emerald)" />
             </div>
-          )}
+            <div className="kpi-value">
+              <CountingNumber number={34.4} decimalPlaces={1} suffix="×" />{" "}
+              <span className="small muted">-97.1% gas</span>
+            </div>
+            <div className="kpi-sub">4.61M vs 158.58M gas in oracle_v2</div>
+          </SpotlightCard>
+
+          <SpotlightCard className="kpi-card" delay={0.06} glowColor="rgba(34,211,238,0.15)">
+            <div className="kpi-label">
+              <span>Steady Storage Delta</span>
+              <Database size={13} color="var(--cyan)" />
+            </div>
+            <div className="kpi-value">
+              <CountingNumber number={158} suffix=" B" />
+            </div>
+            <div className="kpi-sub">Fixed RingBuffer across 5 live feeds</div>
+          </SpotlightCard>
+
+          <SpotlightCard className="kpi-card" delay={0.1} glowColor="rgba(8,71,247,0.18)">
+            <div className="kpi-label">
+              <span>Mainnet (nym-astro000)</span>
+              <CheckCircle2 size={13} color="var(--brand-light)" />
+            </div>
+            <div className="kpi-value">
+              15<span className="small muted"> / 16 Live</span>
+            </div>
+            <div className="kpi-sub">6 p/* + 9 r/* live · oracle_v3 GPAS passed</div>
+          </SpotlightCard>
+
+          <SpotlightCard className="kpi-card" delay={0.14} glowColor="rgba(99,102,241,0.16)">
+            <div className="kpi-label">
+              <span>Go Fuzz Verified</span>
+              <ShieldCheck size={13} color="var(--indigo)" />
+            </div>
+            <div className="kpi-value">
+              <CountingNumber number={4.14} decimalPlaces={2} suffix="M+" />
+            </div>
+            <div className="kpi-sub">Zero crashes · 24/24 GnoVM tests pass</div>
+          </SpotlightCard>
         </div>
-      </StarsBackground>
-
-      {/* Benchmark KPIs with CountingNumber */}
-      <div className="kpi-grid">
-        <SpotlightCard className="kpi-card" delay={0.02} glowColor="rgba(34,211,238,0.15)">
-          <div className="kpi-label">
-            <span>CEX Price Sources</span>
-            <Activity size={13} color="var(--cyan)" />
-          </div>
-          <div className="kpi-value">
-            <CountingNumber number={8} /> <span className="small muted">exchanges</span>
-          </div>
-          <div className="kpi-sub">4s cached Pull-API + &lt;1s WS relayer</div>
-        </SpotlightCard>
-
-        <SpotlightCard className="kpi-card" delay={0.06} glowColor="rgba(99,102,241,0.16)">
-          <div className="kpi-label">
-            <span>Steady Storage Delta</span>
-            <Database size={13} color="var(--indigo)" />
-          </div>
-          <div className="kpi-value">
-            <CountingNumber number={158} suffix=" B" />
-          </div>
-          <div className="kpi-sub">Per 5-feed batch via RingBuffer</div>
-        </SpotlightCard>
-
-        <SpotlightCard className="kpi-card" delay={0.1} glowColor="rgba(16,185,129,0.16)">
-          <div className="kpi-label">
-            <span>Go Fuzz Verified</span>
-            <ShieldCheck size={13} color="var(--emerald)" />
-          </div>
-          <div className="kpi-value">
-            <CountingNumber number={4.14} decimalPlaces={2} suffix="M+" />
-          </div>
-          <div className="kpi-sub">Zero crashes · 0 npm vulnerabilities</div>
-        </SpotlightCard>
-
-        <SpotlightCard className="kpi-card" delay={0.14} glowColor="rgba(245,158,11,0.15)">
-          <div className="kpi-label">
-            <span>Onyx Batch Gas Saving</span>
-            <Zap size={13} color="var(--amber)" />
-          </div>
-          <div className="kpi-value">
-            <CountingNumber number={63.5} decimalPlaces={1} suffix="%" />
-          </div>
-          <div className="kpi-sub">0.365 GNOT auto-fee (vs 1.0 GNOT)</div>
-        </SpotlightCard>
       </div>
 
-      {/* Section 1: Modular Product Stack Showcase */}
-      <section aria-labelledby="products-stack-heading">
-        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+      {/* Chapter 02 — Modular Oracle Platform */}
+      <section className="home-section-band" aria-labelledby="products-stack-heading">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
           <div>
-            <div className="hero-eyebrow">Modular Oracle Platform</div>
+            <div className="section-title-row">
+              <span className="section-index-pill">02</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                {isVi ? "Nền tảng Oracle Mô-đun" : "Modular Oracle Platform"}
+              </div>
+            </div>
             <h2 id="products-stack-heading" className="section-title">
               One Cryptographic Core. Every Oracle Delivery Model.
             </h2>
@@ -254,6 +355,33 @@ export function LandingHome({
           </button>
         </div>
 
+        <button
+          type="button"
+          className="home-visual-frame"
+          onClick={() =>
+            openVisual(
+              "/visuals/modules-crystal-suite.png",
+              "Six Production Modules on GnoVM",
+              "Six interconnected cryptographic primitives: Astro Pull & Push v3/v2, Bolt Streams, Proof of Reserve, GnoSwap CLMM TWAP Guard, Astro VRF, and Astro Functions."
+            )
+          }
+        >
+          <img
+            src="/visuals/modules-crystal-suite.png"
+            alt="AstroOracle 6 Modular Protocol Cubes"
+            className="home-visual-img home-visual-img--banner"
+            loading="lazy"
+          />
+          <div className="home-visual-bar">
+            <span className="mono">
+              6 Production Modules · Zero External Gno Deps · Live on gnoland-1 &amp; onyx-1
+            </span>
+            <span className="home-visual-zoom-pill">
+              <Maximize2 size={10} /> {isVi ? "Xem chi tiết" : "Inspect"}
+            </span>
+          </div>
+        </button>
+
         <div className="products-stack-grid-3">
           {LIVE_PRODUCTS.map((product, idx) => (
             <SpotlightCard
@@ -261,18 +389,14 @@ export function LandingHome({
               className="card stack-product-card"
               delay={0.04 + idx * 0.04}
               glowColor={
-                product.status === "live"
-                  ? "rgba(8, 71, 247, 0.16)"
-                  : "rgba(34,211,238,0.15)"
+                product.status === "live" ? "rgba(8, 71, 247, 0.16)" : "rgba(34,211,238,0.15)"
               }
             >
               <div className="product-card-head">
                 <span className="small muted">{product.pillarLabel}</span>
                 <span
                   className={
-                    product.status === "live"
-                      ? "badge status-pill-live"
-                      : "badge status-pill-beta"
+                    product.status === "live" ? "badge status-pill-live" : "badge status-pill-beta"
                   }
                 >
                   {product.statusLabel}
@@ -303,8 +427,7 @@ export function LandingHome({
           ))}
         </div>
 
-        {/* Next-Gen Proposed Roadmap Strip */}
-        <div className="products-roadmap-strip">
+        <div className="products-roadmap-strip" style={{ marginTop: 0 }}>
           <div className="row-gap" style={{ flexShrink: 0 }}>
             <Sparkles size={14} color="var(--brand-light)" />
             <span className="small" style={{ fontWeight: 600 }}>
@@ -328,12 +451,289 @@ export function LandingHome({
         </div>
       </section>
 
-      {/* Section 2: Built for Every DeFi Vertical */}
-      <SpotlightCard className="card" delay={0.06} glowColor="rgba(34,211,238,0.14)">
-        <div className="section-head" style={{ marginBottom: 14, flexWrap: "wrap", gap: 12 }}>
+      {/* Chapter 03 — Pull + Push Hybrid Architecture & M-of-N Quorum */}
+      <section
+        className="home-section-band home-section-band--alt"
+        aria-labelledby="highlights-heading"
+      >
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
           <div>
-            <div className="hero-eyebrow">Built for Every DeFi Vertical</div>
-            <h2 className="section-title">How Gno.land Protocols Integrate AstroOracle</h2>
+            <div className="section-title-row">
+              <span className="section-index-pill">03</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                Architecture &amp; Key Differentiators
+              </div>
+            </div>
+            <h2 id="highlights-heading" className="section-title">
+              Pull + Push Hybrid Delivery Architecture
+            </h2>
+          </div>
+
+          <AnimatedTabs
+            items={ARCH_VIEW_TABS}
+            value={archViewMode}
+            onChange={(id) => setArchViewMode(id as "visual" | "interactive")}
+            layoutId="home-arch-view-glider"
+            variant="segmented"
+            ariaLabel="Architecture view mode"
+          />
+        </div>
+
+        <AnimatePresence mode="wait">
+          {archViewMode === "visual" ? (
+            <motion.div
+              key="arch-visual"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
+              <button
+                type="button"
+                className="home-visual-frame"
+                onClick={() =>
+                  openVisual(
+                    "/visuals/architecture-hybrid-mesh.png",
+                    "Pull + Push Hybrid Architecture",
+                    "Multi-exchange data streams converging through the M-of-N Ed25519 validator ring into dual sub-second Pull and scheduled Push highways for GnoVM consumers."
+                  )
+                }
+              >
+                <img
+                  src="/visuals/architecture-hybrid-mesh.png"
+                  alt="Pull and Push Hybrid Architecture Flow Sculpture"
+                  className="home-visual-img home-visual-img--banner"
+                  loading="lazy"
+                />
+                <div className="home-visual-bar">
+                  <span className="mono">
+                    5-Stage Data Pipeline · fee_escrow 80/20 · 2-Epoch Committee Rotation
+                  </span>
+                  <span className="home-visual-zoom-pill">
+                    <Maximize2 size={10} /> {isVi ? "Phóng to sơ đồ" : "Expand"}
+                  </span>
+                </div>
+              </button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="arch-interactive"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              className="card"
+            >
+              <HybridArchitectureDiagram
+                network={network}
+                onChainState={onChainState}
+                aggHealth={aggHealth}
+                onNavigateTab={onNavigateTab}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="home-section-divider" />
+
+        <MofNEd25519Explainer
+          threshold={hasOnChainSigners ? onChainState!.threshold : 3}
+          totalSigners={hasOnChainSigners ? onChainState!.signer_count : 4}
+          signerLabels={onChainState?.signers?.map((s) => s.label || "signer")}
+          onNavigateTab={onNavigateTab}
+        />
+
+        <div className="home-pillar-grid-4">
+          <SpotlightCard className="card" delay={0.04} glowColor="rgba(16,185,129,0.16)">
+            <div className="card-header">
+              <div className="card-title" style={{ fontSize: 14 }}>
+                <ShieldCheck size={15} color="var(--emerald)" />
+                Native Ed25519
+              </div>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Domain-separated <code className="mono">ASTRO_ORACLE_V1/V3</code> digests verified via
+              stdlib <code className="mono">crypto/ed25519</code> and 2-step Admin handover.
+            </p>
+          </SpotlightCard>
+
+          <SpotlightCard className="card" delay={0.08} glowColor="rgba(8,71,247,0.16)">
+            <div className="card-header">
+              <div className="card-title" style={{ fontSize: 14 }}>
+                <Database size={15} color="var(--indigo)" />
+                Bounded RingBuffer
+              </div>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Preallocated <code className="mono">ringbuf_v2</code> overwrites oldest rounds in-place
+              at <code className="mono">158 B</code> while serving strict on-chain TWAPs.
+            </p>
+          </SpotlightCard>
+
+          <SpotlightCard className="card" delay={0.12} glowColor="rgba(34,211,238,0.16)">
+            <div className="card-header">
+              <div className="card-title" style={{ fontSize: 14 }}>
+                <Blocks size={15} color="var(--cyan)" />
+                GnoSwap TWAP Guard
+              </div>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Anchored to <code className="mono">r/gnoswap/pool.OracleConsult</code> via pure{" "}
+              <code className="mono">math/bits</code> tick math &amp; liquidity floor checks.
+            </p>
+          </SpotlightCard>
+
+          <SpotlightCard className="card" delay={0.16} glowColor="rgba(245,158,11,0.15)">
+            <div className="card-header">
+              <div className="card-title" style={{ fontSize: 14 }}>
+                <Code2 size={15} color="var(--amber)" />
+                @astrooracle/sdk
+              </div>
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Zero-dependency TypeScript &amp; Go Pull-SDKs supporting{" "}
+              <code className="mono">forMainnet()</code>, <code className="mono">forOnyx()</code>, and
+              Adena batching.
+            </p>
+          </SpotlightCard>
+        </div>
+      </section>
+
+      {/* Chapter 04 — Verified Benchmarks & Security Proof */}
+      <section className="home-section-band" aria-labelledby="benchmarks-heading">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
+          <div>
+            <div className="section-title-row">
+              <span className="section-index-pill">04</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                Verified Engineering Metrics
+              </div>
+            </div>
+            <h2 id="benchmarks-heading" className="section-title">
+              Gas Benchmarks, Storage Economics &amp; Security Scorecard
+            </h2>
+          </div>
+          <span className="badge badge-ok">Zero External Gno Deps · Zero CGO</span>
+        </div>
+
+        <div className="visual-split-grid">
+          <button
+            type="button"
+            className="home-visual-frame"
+            onClick={() =>
+              openVisual(
+                "/visuals/security-merkle-vault.png",
+                "Merkle Batch Compression & Armored Security",
+                "Crystalline Merkle verification core enclosed inside bounded RingBuffer rings — delivering 34.4x gas compression in oracle_v3 and 4.14M+ fuzz-tested execution safety."
+              )
+            }
+          >
+            <img
+              src="/visuals/security-merkle-vault.png"
+              alt="Armored Merkle Lattice Cryptographic Vault"
+              className="home-visual-img"
+              loading="lazy"
+            />
+            <div className="home-visual-bar">
+              <span className="mono">4.61M vs 158.58M Gas · 4.14M+ Fuzz Runs</span>
+              <span className="home-visual-zoom-pill">
+                <Maximize2 size={10} /> {isVi ? "Phóng to" : "Expand"}
+              </span>
+            </div>
+          </button>
+
+          <SpotlightCard
+            className="card"
+            delay={0.08}
+            style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+          >
+            <div className="card-header">
+              <div className="card-title">
+                <Layers size={15} color="var(--brand-light)" />
+                Why AstroOracle on Gno.land
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="compare-table">
+                <thead>
+                  <tr>
+                    <th>Capability</th>
+                    <th style={{ color: "var(--brand-light)" }}>AstroOracle (Pull + Push)</th>
+                    <th>Push-Only / Single-DEX</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <strong>Freshness Latency</strong>
+                    </td>
+                    <td className="mono" style={{ color: "#6ee7b7" }}>
+                      4s Edge Pull / &lt;1s WS
+                    </td>
+                    <td className="muted">1–30 min heartbeat / window lag</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>Storage Deposit</strong>
+                    </td>
+                    <td style={{ color: "#6ee7b7" }}>Bounded (158 B via RingBuffer)</td>
+                    <td className="muted">Unbounded linear AVL bloat</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>Batch Gas (`oracle_v3`)</strong>
+                    </td>
+                    <td className="mono" style={{ color: "#6ee7b7" }}>
+                      4.61M gas (34.4× less)
+                    </td>
+                    <td className="muted">158.58M+ per-feed sig loops</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>DEX + CEX Sanity</strong>
+                    </td>
+                    <td style={{ color: "#6ee7b7" }}>8 CEX + GnoSwap CLMM TWAP</td>
+                    <td className="muted">Single source / thin-pool risk</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </SpotlightCard>
+        </div>
+
+        <div className="trust-strip">
+          <div className="trust-pill">
+            <ShieldCheck size={15} color="var(--emerald)" />
+            <span>4.14M+ Go Fuzz Runs (0 Crashes)</span>
+          </div>
+          <div className="trust-pill">
+            <CheckCircle2 size={15} color="var(--cyan)" />
+            <span>24/24 GnoVM · 9/9 Go · 9/9 TS SDK</span>
+          </div>
+          <div className="trust-pill">
+            <Lock size={15} color="var(--brand-light)" />
+            <span>2-Step Admin Handover + Guardian Pause</span>
+          </div>
+          <div className="trust-pill">
+            <Activity size={15} color="var(--amber)" />
+            <span>Live Pull · Bolt · PoR Telemetry</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Chapter 05 — Built for Every DeFi Vertical */}
+      <section className="home-section-band home-section-band--alt" aria-labelledby="verticals-heading">
+        <div className="section-head" style={{ marginBottom: 0, flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div className="section-title-row">
+              <span className="section-index-pill">05</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                Built for Every DeFi Vertical
+              </div>
+            </div>
+            <h2 id="verticals-heading" className="section-title">
+              How Gno.land Protocols Integrate AstroOracle
+            </h2>
           </div>
           <AnimatedTabs
             items={USE_CASE_TABS}
@@ -415,174 +815,66 @@ export function LandingHome({
             </div>
           </motion.div>
         </AnimatePresence>
-      </SpotlightCard>
-
-      {/* Product Highlights Bento Grid */}
-      <section aria-labelledby="highlights-heading">
-        <div className="section-head">
-          <div>
-            <div className="hero-eyebrow">Architecture &amp; Key Differentiators</div>
-            <h2 id="highlights-heading" className="section-title">
-              Engineered for GnoVM Economics &amp; Institutional DeFi
-            </h2>
-          </div>
-        </div>
-
-        <div className="bento-grid">
-          <SpotlightCard className="card bento-wide" delay={0.04} glowColor="rgba(8,71,247,0.18)">
-            <div className="card-header">
-              <div className="card-title">
-                <Layers size={16} color="var(--brand-light)" />
-                Pull + Push Hybrid Delivery Architecture
-              </div>
-              <div className="row-gap" style={{ gap: 6 }}>
-                <span className="badge badge-info mono">30.99M Gas Atomic Pull</span>
-                <span className="badge badge-ok mono">158 B RingBuffer Push</span>
-              </div>
-            </div>
-            <p className="small muted" style={{ marginTop: 0, marginBottom: 14 }}>
-              Click any delivery mode or node below to inspect how signed off-chain observations flow
-              through On-Demand Pull, Bolt Perp Streams, and Scheduled Push into GnoVM consumers.
-            </p>
-            <HybridArchitectureDiagram
-              onChainState={onChainState}
-              aggHealth={aggHealth}
-              onNavigateTab={onNavigateTab}
-            />
-          </SpotlightCard>
-
-          <div className="bento-wide">
-            <MofNEd25519Explainer
-              threshold={onChainState?.threshold ?? 3}
-              totalSigners={onChainState?.signer_count ?? 4}
-              signerLabels={onChainState?.signers?.map((s) => s.label || "signer")}
-              onNavigateTab={onNavigateTab}
-            />
-          </div>
-
-          <SpotlightCard className="card" delay={0.08} glowColor="rgba(16,185,129,0.16)">
-            <div className="card-header">
-              <div className="card-title">
-                <ShieldCheck size={16} color="var(--emerald)" />
-                Native Ed25519 &amp; 2-Step Governance
-              </div>
-            </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Domain-separated <code className="mono">ASTRO_ORACLE_V1</code> digests verified via GnoVM stdlib{" "}
-              <code className="mono">crypto/ed25519</code>. Duplicate-signer guards, timestamp-spread bounds,
-              128-bit <code className="mono">U128</code> circuit breakers, and Two-Step{" "}
-              <code className="mono">ProposeAdmin</code> -&gt; <code className="mono">AcceptAdmin</code> handover.
-            </p>
-          </SpotlightCard>
-
-          <SpotlightCard className="card" delay={0.12} glowColor="rgba(8,71,247,0.16)">
-            <div className="card-header">
-              <div className="card-title">
-                <Database size={16} color="var(--indigo)" />
-                Bounded Storage Deposits &amp; Native TWAP
-              </div>
-            </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Unbounded AVL history growth punishes long-lived realms with rising Gno storage deposits.
-              AstroOracle preallocates a fixed <code className="mono">ringbuf</code> per feed, overwriting oldest
-              rounds in-place while computing time-weighted averages natively on-chain.
-            </p>
-          </SpotlightCard>
-
-          <SpotlightCard className="card" delay={0.16} glowColor="rgba(34,211,238,0.16)">
-            <div className="card-header">
-              <div className="card-title">
-                <Blocks size={16} color="var(--cyan)" />
-                GnoSwap CLMM TWAP Cross-Check
-              </div>
-            </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Built directly against <code className="mono">gno.land/r/gnoswap/pool.OracleConsult</code>{" "}
-              with deterministic 64-bit <code className="mono">math/bits</code> tick math and harmonic
-              liquidity floor checks to reject manipulated CEX or thin-pool spikes.
-            </p>
-          </SpotlightCard>
-
-          <SpotlightCard className="card" delay={0.2} glowColor="rgba(245,158,11,0.15)">
-            <div className="card-header">
-              <div className="card-title">
-                <Code2 size={16} color="var(--amber)" />
-                Zero-Dep Client Pull-SDK (`@astrooracle/sdk`)
-              </div>
-            </div>
-            <p className="small muted" style={{ margin: 0 }}>
-              Drop-in TypeScript &amp; Go Pull-SDKs fetch validated quorum bundles from{" "}
-              <code className="mono">/api/pull</code> and invoke{" "}
-              <code className="mono">executeWithPullViaAdena()</code> in 5 lines of code — plus a
-              1-command validator kit (<code className="mono">onboard-validator.sh</code>) for 3-of-5 decentralization.
-            </p>
-          </SpotlightCard>
-        </div>
       </section>
 
-      {/* Comparison Matrix */}
-      <SpotlightCard className="card" delay={0.08}>
-        <div className="card-header">
-          <div className="card-title">Why AstroOracle on Gno.land</div>
-          <span className="badge badge-ok">Zero External Gno Deps · Zero CGO</span>
-        </div>
-        <div className="table-wrap">
-          <table className="compare-table">
-            <thead>
-              <tr>
-                <th>Capability</th>
-                <th style={{ color: "var(--brand-light)" }}>AstroOracle (Pull + Push)</th>
-                <th>Push-Only Oracles</th>
-                <th>Single-DEX TWAP</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Price Freshness Latency</strong></td>
-                <td className="mono" style={{ color: "#6ee7b7" }}>4s Edge Pull / &lt;1s WS</td>
-                <td className="muted">1–5 min heartbeat / block lag</td>
-                <td className="muted">Window lag (5–30 min)</td>
-              </tr>
-              <tr>
-                <td><strong>On-Chain Storage Deposit</strong></td>
-                <td style={{ color: "#6ee7b7" }}>Bounded (`158 B` / 5 feeds via RingBuffer)</td>
-                <td className="muted">Unbounded linear growth</td>
-                <td className="muted">Pool cardinality fixed</td>
-              </tr>
-              <tr>
-                <td><strong>Off-Chain + DEX Sanity Check</strong></td>
-                <td style={{ color: "#6ee7b7" }}>8 CEX Median + GnoSwap CLMM TWAP</td>
-                <td className="muted">CEX only</td>
-                <td className="muted">Vulnerable on thin pools</td>
-              </tr>
-              <tr>
-                <td><strong>GnoVM Native Verification</strong></td>
-                <td style={{ color: "#6ee7b7" }}>Stdlib Ed25519 + Domain Sep (`ASTRO_ORACLE_V1`)</td>
-                <td className="muted">Costly `ecrecover` emulation if EVM-ported</td>
-                <td className="muted">N/A</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </SpotlightCard>
-
-      {/* Compact Development Roadmap Overview */}
-      <section aria-labelledby="compact-roadmap-heading">
-        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+      {/* Chapter 06 — Mainnet Deployments & Roadmap */}
+      <section className="home-section-band" aria-labelledby="compact-roadmap-heading">
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
           <div>
-            <div className="hero-eyebrow">Execution Progress</div>
+            <div className="section-title-row">
+              <span className="section-index-pill">06</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                Deployments &amp; Execution Progress
+              </div>
+            </div>
             <h2 id="compact-roadmap-heading" className="section-title">
-              Development Roadmap (Phases A–G Live · H–J Next)
+              gnoland-1 Mainnet Status &amp; Development Roadmap
             </h2>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => onNavigateTab("roadmap")}
-          >
-            <Flag size={12} /> View Detailed Roadmap <ArrowRight size={12} />
-          </button>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onNavigateTab("status")}
+            >
+              <CheckCircle2 size={12} color="var(--emerald)" /> Live 16-Package Manifest
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onNavigateTab("roadmap")}
+            >
+              <Flag size={12} /> Full Roadmap <ArrowRight size={12} />
+            </button>
+          </div>
         </div>
+
+        <button
+          type="button"
+          className="home-visual-frame"
+          onClick={() =>
+            openVisual(
+              "/visuals/mainnet-constellation-roadmap.png",
+              "Mainnet Validator Mesh & Orbital Expansion",
+              "Gno.land Mainnet (gnoland-1) 16/16 active packages under nym-astro000 with 2-of-3 multi-host cluster + Onyx Testnet staging and 5-of-9 validator expansion."
+            )
+          }
+        >
+          <img
+            src="/visuals/mainnet-constellation-roadmap.png"
+            alt="Global Mainnet Validator Beacon Constellation"
+            className="home-visual-img home-visual-img--banner"
+            loading="lazy"
+          />
+          <div className="home-visual-bar">
+            <span className="mono">
+              gnoland-1 Mainnet (16/16 Live · nym-astro000) · 2-of-3 Live Cluster · 5-of-9 Expansion Next
+            </span>
+            <span className="home-visual-zoom-pill">
+              <Maximize2 size={10} /> {isVi ? "Phóng to" : "Expand"}
+            </span>
+          </div>
+        </button>
 
         <div className="roadmap-mini-grid">
           {COMPACT_ROADMAP.map((m, idx) => (
@@ -596,7 +888,13 @@ export function LandingHome({
                 <span className="mono small" style={{ color: "var(--brand-tint)", fontWeight: 700 }}>
                   {m.phaseRange}
                 </span>
-                <span className={m.status === "completed" ? "badge status-pill-live" : "badge status-pill-roadmap"}>
+                <span
+                  className={
+                    m.status === "completed"
+                      ? "badge status-pill-live"
+                      : "badge status-pill-roadmap"
+                  }
+                >
                   {m.status === "completed" ? <CheckCircle2 size={10} /> : <Clock size={10} />}
                   {m.badge}
                 </span>
@@ -610,11 +908,19 @@ export function LandingHome({
         </div>
       </section>
 
-      {/* Core Team & Builders — Editorial Fashion Noir Showcase */}
-      <section aria-labelledby="team-heading" className="team-section">
-        <div className="section-head" style={{ flexWrap: "wrap", gap: 12 }}>
+      {/* Chapter 07 — Core Engineering Team & Live Network Footer */}
+      <section
+        aria-labelledby="team-heading"
+        className="home-section-band home-section-band--accent team-section"
+      >
+        <div className="section-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
           <div>
-            <div className="hero-eyebrow">Builders &amp; Protocol Contributors</div>
+            <div className="section-title-row">
+              <span className="section-index-pill">07</span>
+              <div className="hero-eyebrow" style={{ marginBottom: 0 }}>
+                Builders &amp; Protocol Contributors
+              </div>
+            </div>
             <h2 id="team-heading" className="section-title">
               Core Engineering Team
             </h2>
@@ -730,62 +1036,88 @@ export function LandingHome({
             </motion.div>
           ))}
         </div>
+
+        {/* Network-Aware Contract CTA Footer */}
+        <div className="cta-footer-card">
+          <div>
+            <div className="row-gap">
+              <CheckCircle2 size={16} color="var(--emerald)" />
+              <strong>
+                {isMainnet
+                  ? "Verified Live on Gno.land Mainnet (gnoland-1) · 16/16 Packages Active (nym-astro000)"
+                  : `Verified Live on ${network.label} (${network.chainId})`}
+              </strong>
+            </div>
+            <div className="small muted mono" style={{ marginTop: 4 }}>
+              {network.oracleRealm}
+            </div>
+          </div>
+          <div className="row-gap" style={{ flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onNavigateTab("status")}
+            >
+              <Activity size={12} /> System Status
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onNavigateTab("become-signer")}
+            >
+              <UserPlus size={12} /> Become a Signer
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                const ok = await copyToClipboard(network.oracleRealm);
+                onNotify(ok ? "info" : "error", ok ? "Copied Oracle Realm Path" : "Copy failed");
+              }}
+            >
+              <Copy size={12} /> Copy Realm
+            </button>
+            <RippleButton variant="primary" size="sm" onClick={() => onNavigateTab("developers")}>
+              Contracts &amp; SDK <ArrowRight size={13} />
+            </RippleButton>
+          </div>
+        </div>
       </section>
 
-      {/* Security & Verifiability Trust Strip */}
-      <div className="trust-strip">
-        <div className="trust-pill">
-          <ShieldCheck size={15} color="var(--emerald)" />
-          <span>4.14M+ Go Fuzz Runs (0 Crashes)</span>
-        </div>
-        <div className="trust-pill">
-          <CheckCircle2 size={15} color="var(--cyan)" />
-          <span>0 High / Critical npm Vulnerabilities</span>
-        </div>
-        <div className="trust-pill">
-          <Lock size={15} color="var(--brand-light)" />
-          <span>2-Step Admin Handover + Guardian Pause</span>
-        </div>
-        <div className="trust-pill">
-          <Activity size={15} color="var(--amber)" />
-          <span>Live Pull · Bolt · PoR Telemetry</span>
-        </div>
-      </div>
-
-      {/* Live Verified Contracts & Validator CTA Banner */}
-      <div className="cta-footer-card">
-        <div>
-          <div className="row-gap">
-            <CheckCircle2 size={16} color="var(--emerald)" />
-            <strong>Verified Live on Onyx Testnet (`onyx-1`) · 5 Deployed Realms</strong>
+      {/* Visual Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          className="lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.title}
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="lightbox-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="lightbox-head">
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{lightboxImage.title}</div>
+                <div className="small muted">{lightboxImage.caption}</div>
+              </div>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close image preview"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="lightbox-body">
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.title}
+                className="lightbox-img"
+              />
+            </div>
           </div>
-          <div className="small muted mono" style={{ marginTop: 4 }}>
-            {network.oracleRealm}
-          </div>
         </div>
-        <div className="row-gap">
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => onNavigateTab("become-signer")}
-          >
-            <UserPlus size={12} /> Become a Signer
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={async () => {
-              const ok = await copyToClipboard(network.oracleRealm);
-              onNotify(ok ? "info" : "error", ok ? "Copied Onyx Oracle Realm" : "Copy failed");
-            }}
-          >
-            <Copy size={12} /> Copy Realm
-          </button>
-          <RippleButton variant="primary" size="sm" onClick={() => onNavigateTab("developers")}>
-            Contracts &amp; SDK <ArrowRight size={13} />
-          </RippleButton>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -25,6 +25,8 @@ import {
 import type { Locale } from "../lib/i18n";
 import type {
   ActiveTab,
+  AggregatorHealth,
+  BoltHealth,
   ChainStatus,
   MainnetDeploymentsManifest,
   NetworkConfig,
@@ -32,7 +34,9 @@ import type {
   SystemStatusReport,
   V3CommitteeState,
   V3EscrowState,
+  V3OracleFeedState,
   V3OracleState,
+  ValidatorsReport,
 } from "../types/oracle";
 import { SlidingNumber, SpotlightCard } from "./animate-ui";
 
@@ -40,6 +44,30 @@ interface StatusViewProps {
   locale: Locale;
   network?: NetworkConfig;
   onNavigateTab: (tab: ActiveTab) => void;
+}
+
+interface MainnetRelayerHealth {
+  status: string;
+  chain_id: string;
+  realm_path: string;
+  committee_epoch: number;
+  threshold: number;
+  relayer_address: string;
+  balance_ugnot: number;
+  balance_known: boolean;
+  min_balance_ugnot: number;
+  low_balance_guard: boolean;
+  heartbeat_sec: number;
+  deviation_bps: number;
+  gas_wanted: string;
+  gas_fee: string;
+  pushes_total: number;
+  noop_total: number;
+  errors_total: number;
+  last_push_ts: number;
+  last_tx_hash: string;
+  last_gas_used: number;
+  last_error: string;
 }
 
 const MAINNET_PROBE_NET: NetworkConfig = {
@@ -56,7 +84,13 @@ const MAINNET_PROBE_NET: NetworkConfig = {
   committeeRealm: "gno.land/r/nym-astro000/astrooracle/committee",
   feeEscrowRealm: "gno.land/r/nym-astro000/astrooracle/fee_escrow",
   vaultRealm: "gno.land/r/nym-astro000/astrooracle/demo_vault_v2",
-  aggregatorUrl: "/api/pull",
+  boltRealm: "gno.land/r/nym-astro000/astrooracle/bolt_v2",
+  porRealm: "gno.land/r/nym-astro000/astrooracle/por_v2",
+  registryRealm: "gno.land/r/nym-astro000/astrooracle/registry_v2",
+  vrfRealm: "gno.land/r/nym-astro000/astrooracle/vrf",
+  functionsRealm: "gno.land/r/nym-astro000/astrooracle/functions",
+  aggregatorUrl: "/api/mainnet/pull",
+  boltUrl: "/api/mainnet/bolt",
 };
 
 function feedBadgeClass(state: StatusFeedSummary["state"]): string {
@@ -66,9 +100,22 @@ function feedBadgeClass(state: StatusFeedSummary["state"]): string {
   return "badge-err";
 }
 
+function v3FeedState(f: V3OracleFeedState, nowSec: number): StatusFeedSummary["state"] {
+  if (f.paused) return "PAUSED";
+  if (!f.has_price || f.timestamp <= 0) return "STALE";
+  const maxAge = Math.max(f.heartbeat_sec || 1800, 1800) + 180;
+  return nowSec - f.timestamp <= maxAge ? "ACTIVE" : "STALE";
+}
+
 function formatGnot(ugnot?: number): string {
   if (ugnot === undefined || !Number.isFinite(ugnot)) return "—";
   return `${(ugnot / 1_000_000).toFixed(4)} GNOT`;
+}
+
+async function fetchJsonSafe<T>(url: string): Promise<T> {
+  const resp = await fetch(url, { cache: "no-store" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return (await resp.json()) as T;
 }
 
 export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) {
@@ -80,50 +127,72 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
   const [v3Committee, setV3Committee] = useState<V3CommitteeState | null>(null);
   const [v3Escrow, setV3Escrow] = useState<V3EscrowState | null>(null);
   const [v3Oracle, setV3Oracle] = useState<V3OracleState | null>(null);
+  const [mainnetPullHealth, setMainnetPullHealth] = useState<AggregatorHealth | null>(null);
+  const [mainnetValidators, setMainnetValidators] = useState<ValidatorsReport | null>(null);
+  const [mainnetBoltHealth, setMainnetBoltHealth] = useState<BoltHealth | null>(null);
+  const [mainnetRelayer, setMainnetRelayer] = useState<MainnetRelayerHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdatedSec, setLastUpdatedSec] = useState<number>(() => Math.floor(Date.now() / 1000));
 
   const loadStatus = useCallback(
     async (fresh = false) => {
       if (fresh) setRefreshing(true);
-      const v3TargetNet = network || MAINNET_PROBE_NET;
-      const [statusRes, manifestRes, chainRes, v3ActiveRes, v2ActiveRes, commRes, escRes, oraRes] =
-        await Promise.allSettled([
-          fetch(fresh ? "/api/status?fresh=1" : "/api/status", { cache: "no-store" }).then(
-            async (resp) => {
-              if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-              return (await resp.json()) as SystemStatusReport;
-            }
-          ),
-          fetch("/mainnet-deployments.json", { cache: "no-store" }).then(async (resp) => {
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            return (await resp.json()) as MainnetDeploymentsManifest;
-          }),
-          fetchChainStatus(MAINNET_PROBE_NET),
-          probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleV3Realm || ""),
-          probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleRealm),
-          fetchV3CommitteeState(v3TargetNet),
-          fetchV3EscrowState(v3TargetNet),
-          fetchV3OracleState(v3TargetNet),
-        ]);
+      const v3TargetNet =
+        network && network.id === "onyx" ? network : MAINNET_PROBE_NET;
+
+      const [
+        statusRes,
+        manifestRes,
+        chainRes,
+        v3ActiveRes,
+        v2ActiveRes,
+        commRes,
+        escRes,
+        oraRes,
+        pullHealthRes,
+        valsRes,
+        boltRes,
+        relayerRes,
+      ] = await Promise.allSettled([
+        fetchJsonSafe<SystemStatusReport>(fresh ? "/api/status?fresh=1" : "/api/status"),
+        fetchJsonSafe<MainnetDeploymentsManifest>("/mainnet-deployments.json"),
+        fetchChainStatus(MAINNET_PROBE_NET),
+        probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleV3Realm || ""),
+        probePackageActive(MAINNET_PROBE_NET, MAINNET_PROBE_NET.oracleRealm),
+        fetchV3CommitteeState(v3TargetNet),
+        fetchV3EscrowState(v3TargetNet),
+        fetchV3OracleState(v3TargetNet),
+        fetchJsonSafe<AggregatorHealth>("/api/mainnet/pull/health"),
+        fetchJsonSafe<ValidatorsReport>("/api/mainnet/pull/v1/validators"),
+        fetchJsonSafe<BoltHealth>("/api/mainnet/bolt/health"),
+        fetchJsonSafe<MainnetRelayerHealth>("/api/mainnet/relayer/health"),
+      ]);
 
       if (statusRes.status === "fulfilled") {
         setReport(statusRes.value);
+      }
+      if (manifestRes.status === "fulfilled") setMainnetManifest(manifestRes.value);
+      if (chainRes.status === "fulfilled") {
+        setMainnetChain(chainRes.value);
         setError(null);
       } else {
         setError(
-          statusRes.reason instanceof Error ? statusRes.reason.message : String(statusRes.reason)
+          chainRes.reason instanceof Error ? chainRes.reason.message : String(chainRes.reason)
         );
       }
-      if (manifestRes.status === "fulfilled") setMainnetManifest(manifestRes.value);
-      if (chainRes.status === "fulfilled") setMainnetChain(chainRes.value);
       if (v3ActiveRes.status === "fulfilled") setMainnetV3Active(v3ActiveRes.value);
       if (v2ActiveRes.status === "fulfilled") setMainnetV2Active(v2ActiveRes.value);
       if (commRes.status === "fulfilled") setV3Committee(commRes.value);
       if (escRes.status === "fulfilled") setV3Escrow(escRes.value);
       if (oraRes.status === "fulfilled") setV3Oracle(oraRes.value);
+      if (pullHealthRes.status === "fulfilled") setMainnetPullHealth(pullHealthRes.value);
+      if (valsRes.status === "fulfilled") setMainnetValidators(valsRes.value);
+      if (boltRes.status === "fulfilled") setMainnetBoltHealth(boltRes.value);
+      if (relayerRes.status === "fulfilled") setMainnetRelayer(relayerRes.value);
 
+      setLastUpdatedSec(Math.floor(Date.now() / 1000));
       setLoading(false);
       setRefreshing(false);
     },
@@ -139,27 +208,64 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
   }, [loadStatus]);
 
   const isVi = locale === "vi";
-  const overall = report?.overall_status;
+  const nowSec = lastUpdatedSec || Math.floor(Date.now() / 1000);
+
+  // Derive Mainnet SLA purely from Mainnet health (isolated from Onyx faucet state)
+  const v3Feeds = v3Oracle?.feeds ?? [];
+  const activeV3Count = v3Feeds.filter((f) => v3FeedState(f, nowSec) === "ACTIVE").length;
+  const quorumOnline = mainnetPullHealth?.online_signers ?? mainnetValidators?.online_count ?? 0;
+  const quorumThreshold = mainnetPullHealth?.threshold ?? v3Committee?.threshold ?? 2;
+  const mainnetReasons: string[] = [];
+  if (!loading && !mainnetChain?.latestBlockHeight) {
+    mainnetReasons.push(isVi ? "Mất kết nối Mainnet RPC" : "Mainnet RPC unreachable");
+  }
+  if (mainnetRelayer?.low_balance_guard) {
+    mainnetReasons.push(
+      isVi
+        ? "Ví Relayer Mainnet chạm ngưỡng bảo vệ min_balance (2 GNOT)"
+        : "Mainnet Relayer hit min_balance safety guard (2 GNOT)"
+    );
+  }
+  if (mainnetPullHealth && quorumOnline < quorumThreshold) {
+    mainnetReasons.push(
+      isVi
+        ? `Quorum validator (${quorumOnline}/${quorumThreshold}) dưới ngưỡng`
+        : `Validator quorum (${quorumOnline}/${quorumThreshold}) below threshold`
+    );
+  }
+  if (v3Oracle && v3Feeds.length > 0 && activeV3Count < v3Feeds.length) {
+    mainnetReasons.push(
+      `${v3Feeds.length - activeV3Count}/${v3Feeds.length} oracle_v3 feeds stale`
+    );
+  }
+
+  const mainnetStatus: "operational" | "degraded" | "outage" = !loading && !mainnetChain?.latestBlockHeight
+    ? "outage"
+    : mainnetReasons.length > 0
+    ? "degraded"
+    : "operational";
 
   const statusMeta =
-    overall === "operational"
+    mainnetStatus === "operational"
       ? {
-          label: isVi ? "Tất cả Hệ thống Hoạt động Bình thường" : "All Systems Operational",
+          label: isVi
+            ? "Gno.land Mainnet (gnoland-1) Hoạt động Ổn định"
+            : "Gno.land Mainnet (gnoland-1) Operational",
           badge: "badge-ok",
           border: "rgba(16, 185, 129, 0.35)",
           bg: "rgba(16, 185, 129, 0.08)",
           icon: <CheckCircle2 size={18} color="var(--emerald)" />,
         }
-      : overall === "outage"
+      : mainnetStatus === "outage"
       ? {
-          label: isVi ? "Gián đoạn Onyx RPC / Chuỗi" : "Onyx RPC / Chain Outage Detected",
+          label: isVi ? "Gián đoạn Gno.land Mainnet RPC" : "Gno.land Mainnet RPC Outage",
           badge: "badge-err",
           border: "rgba(239, 68, 68, 0.4)",
           bg: "rgba(239, 68, 68, 0.08)",
           icon: <XCircle size={18} color="#f87171" />,
         }
       : {
-          label: isVi ? "Suy giảm Một phần (Degraded)" : "Partial Degradation Detected",
+          label: isVi ? "Cảnh báo Một phần trên Mainnet" : "Partial Mainnet Degradation",
           badge: "badge-warn",
           border: "rgba(245, 158, 11, 0.38)",
           bg: "rgba(245, 158, 11, 0.08)",
@@ -172,28 +278,27 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
         <div>
           <div className="hero-eyebrow">
             <HeartPulse size={12} />{" "}
-            {isVi ? "Giám sát SLA Trực tiếp" : "Public System SLA Monitor"} (
-            {report?.chain_id ?? "onyx-1"})
+            {isVi ? "Giám sát SLA Trực tiếp" : "Public System SLA Monitor"} (gnoland-1 · Primary)
           </div>
           <h1 className="hero-title">
             {isVi ? "Trạng thái Hệ thống AstroOracle" : "AstroOracle System Status"}
           </h1>
           <div className="hero-sub">
             {isVi
-              ? "Theo dõi trực tiếp Onyx RPC, độ tươi của 5 cặp giá oracle_v2, VPS Relayer 24/7, Astro Keeper và các module VRF / Functions / PoR."
-              : "Live telemetry for Onyx RPC, oracle_v2 feed freshness, autonomous 24/7 VPS Relayer, Astro Keeper, and VRF / Functions / PoR realms."}
+              ? "Giám sát trực tiếp Gno.land Mainnet (gnoland-1), oracle_v3 Merkle Batch, 3/3 Validator đa máy chủ, Mainnet Relayer v3 và cụm Onyx Testnet dự phòng."
+              : "Live telemetry for Gno.land Mainnet (gnoland-1), oracle_v3 Merkle Batch feeds, 3/3 multi-host Ed25519 validators, Mainnet Relayer v3, and secondary Onyx staging."}
           </div>
         </div>
 
         <div className="row-gap" style={{ gap: 8 }}>
           <a
-            href="/api/status"
+            href="/api/mainnet/relayer/health"
             target="_blank"
             rel="noreferrer"
             className="btn btn-sm"
-            title="Inspect raw /api/status JSON payload"
+            title="Inspect raw Mainnet relayer-v3 health JSON"
           >
-            JSON <ExternalLink size={12} />
+            Relayer JSON <ExternalLink size={12} />
           </a>
           <button
             type="button"
@@ -207,7 +312,7 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
         </div>
       </div>
 
-      {/* SLA Summary Banner */}
+      {/* Primary Mainnet SLA Summary Banner */}
       <div
         className="alert-banner"
         style={{
@@ -222,119 +327,120 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
           {statusMeta.icon}
           <div>
             <div style={{ fontWeight: 600 }}>
-              {loading && !report
+              {loading && !mainnetChain
                 ? isVi
-                  ? "Đang kiểm tra trạng thái hệ thống..."
-                  : "Probing live services..."
-                : error
-                ? `Status Probe Error: ${error}`
+                  ? "Đang kiểm tra trạng thái Mainnet..."
+                  : "Probing live Mainnet services..."
+                : error && !mainnetChain
+                ? `Mainnet RPC Probe Error: ${error}`
                 : statusMeta.label}
             </div>
-            {report && report.degraded_reasons.length > 0 && (
+            {mainnetReasons.length > 0 && (
               <div className="small muted" style={{ marginTop: 2 }}>
-                {report.degraded_reasons.join(" · ")}
+                {mainnetReasons.join(" · ")}
               </div>
             )}
           </div>
         </div>
 
-        {report && (
-          <div className="row-gap" style={{ gap: 8 }}>
-            <span className={`badge ${statusMeta.badge}`}>{overall?.toUpperCase()}</span>
-            <span className="mono small muted">
-              {isVi ? "Cập nhật" : "Updated"}: {formatUnixTime(report.generated_at)}
-              {report.cache_hit ? " (cached)" : ""}
-            </span>
-          </div>
-        )}
+        <div className="row-gap" style={{ gap: 8 }}>
+          <span className={`badge ${statusMeta.badge}`}>{mainnetStatus.toUpperCase()}</span>
+          <span className="mono small muted">
+            {isVi ? "Cập nhật" : "Updated"}: {formatUnixTime(lastUpdatedSec)}
+          </span>
+        </div>
       </div>
 
-      {/* KPI Strip */}
+      {/* Primary Mainnet KPI Strip */}
       <div className="kpi-grid">
         <SpotlightCard className="kpi-card" glowColor="rgba(8,71,247,0.16)">
           <div className="kpi-label">
-            <span>Onyx RPC Node</span>
+            <span>Mainnet RPC (gnoland-1)</span>
             <Radio size={13} color="var(--brand-light)" />
           </div>
           <div className="kpi-value mono">
-            {report?.rpc.reachable && report.rpc.latest_block_height ? (
-              <>
-                #<SlidingNumber number={report.rpc.latest_block_height} />
-              </>
+            {mainnetChain?.latestBlockHeight ? (
+              <SlidingNumber number={mainnetChain.latestBlockHeight} prefix="#" />
+            ) : loading ? (
+              "Syncing..."
             ) : (
               "Offline"
             )}
           </div>
           <div className="kpi-sub">
-            {report?.rpc.reachable
-              ? `Latency ${report.rpc.latency_ms}ms · ${report.rpc.catching_up ? "Syncing" : "Synced"}`
-              : report?.rpc.error || "Checking..."}
+            {mainnetChain?.latestBlockTime
+              ? `Synced · ${truncateMiddle(MAINNET_PROBE_NET.rpcUrl, 24, 0)}`
+              : "Querying rpc.gno.land"}
           </div>
         </SpotlightCard>
 
         <SpotlightCard className="kpi-card" glowColor="rgba(16,185,129,0.16)">
           <div className="kpi-label">
-            <span>Oracle v2 Feeds</span>
+            <span>Oracle v3 Merkle Feeds</span>
             <Database size={13} color="var(--emerald)" />
           </div>
           <div className="kpi-value mono">
-            {report?.oracle.reachable
-              ? `${report.oracle.active_feeds}/${report.oracle.total_feeds} ACTIVE`
-              : "Unreachable"}
+            {v3Oracle
+              ? `${activeV3Count}/${v3Feeds.length} ACTIVE`
+              : mainnetV3Active
+              ? "LIVE"
+              : "Checking"}
           </div>
           <div className="kpi-sub">
-            {report?.oracle.reachable
-              ? `${report.oracle.threshold ?? 3}/${report.oracle.signer_count ?? 4} Quorum · ${report.oracle.stale_feeds} Stale`
-              : report?.oracle.error || "Checking..."}
+            {v3Committee
+              ? `Epoch #${v3Committee.current_epoch} · ${v3Committee.threshold}/${v3Committee.active_count} Quorum`
+              : "oracle_v3 + committee"}
           </div>
         </SpotlightCard>
 
         <SpotlightCard className="kpi-card" glowColor="rgba(34,211,238,0.16)">
           <div className="kpi-label">
-            <span>Astro Keeper 24/7</span>
-            <Bot size={13} color="var(--cyan)" />
+            <span>Mainnet Validators</span>
+            <ShieldCheck size={13} color="var(--cyan)" />
           </div>
           <div className="kpi-value mono" style={{ fontSize: 18 }}>
-            {report?.keeper.reachable
-              ? `${(report.keeper.vrf_fulfilled_total ?? 0) + (report.keeper.func_fulfilled_total ?? 0)} Fulfilled`
-              : "Offline"}
+            {mainnetPullHealth
+              ? `${mainnetPullHealth.online_signers ?? 0}/${mainnetPullHealth.allowed_signers} Online`
+              : "Checking"}
           </div>
           <div className="kpi-sub">
-            {report?.keeper.reachable
-              ? `VRF ${report.keeper.vrf_fulfilled_total ?? 0} · Func ${report.keeper.func_fulfilled_total ?? 0} · ${formatGnot(report.keeper.balance_ugnot)}`
-              : report?.keeper.error || "Checking..."}
+            {mainnetBoltHealth
+              ? `Quorum ${quorumThreshold} · Bolt ${mainnetBoltHealth.active_feeds ?? 5} feeds`
+              : "Multi-Host Win + VPS Cluster"}
           </div>
         </SpotlightCard>
 
         <SpotlightCard className="kpi-card" glowColor="rgba(245,158,11,0.16)">
           <div className="kpi-label">
-            <span>VPS Relayer Timer</span>
+            <span>Mainnet Relayer v3</span>
             <Server size={13} color="var(--amber)" />
           </div>
           <div className="kpi-value mono" style={{ fontSize: 18 }}>
-            {report?.relayer.configured
-              ? formatGnot(report.relayer.balance_ugnot)
-              : "Not Configured"}
+            {mainnetRelayer?.balance_known ? formatGnot(mainnetRelayer.balance_ugnot) : "Checking"}
           </div>
           <div className="kpi-sub">
-            {report?.relayer.configured
-              ? `HB ${report.relayer.heartbeat_sec ?? 2700}s · MinDev ${report.relayer.min_deviation_bps ?? 50}bps`
-              : "Set ASTRO_RELAYER_ADDRESS"}
+            {mainnetRelayer
+              ? `Min ${(mainnetRelayer.min_balance_ugnot / 1_000_000).toFixed(1)} GNOT · ${mainnetRelayer.pushes_total} pushes · HB ${mainnetRelayer.heartbeat_sec}s`
+              : "astro-relayer-v3"}
           </div>
         </SpotlightCard>
       </div>
 
-      {/* Oracle v2 Feed Freshness Table */}
+      {/* On-Chain Oracle v3 Feed Freshness Table (Mainnet) */}
       <section className="card">
-        <div className="card-header">
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
           <div>
             <h2 className="card-title row-gap" style={{ gap: 8 }}>
               <Activity size={16} color="var(--brand-light)" />
-              {isVi ? "Độ tươi Giá On-Chain (oracle_v2)" : "On-Chain Feed Freshness (oracle_v2)"}
+              {isVi
+                ? "Độ tươi Giá On-Chain Mainnet (oracle_v3)"
+                : "Mainnet On-Chain Feed Freshness (oracle_v3)"}
             </h2>
             <div className="small muted mono">
-              {report?.oracle.realm_path ??
-                "gno.land/r/g1fh3ywykhh6lsfe8w35wd2jewux7v9sf2jec68x/astrooracle/oracle_v2"}
+              {v3Oracle?.realm_path ?? MAINNET_PROBE_NET.oracleV3Realm}
+              {mainnetRelayer?.last_tx_hash
+                ? ` · Last Push TX: ${truncateMiddle(mainnetRelayer.last_tx_hash, 10, 8)} (${mainnetRelayer.last_gas_used.toLocaleString()} gas)`
+                : ""}
             </div>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => onNavigateTab("feeds")}>
@@ -346,176 +452,55 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
           <table className="data-table">
             <thead>
               <tr>
+                <th>ID</th>
                 <th>Feed</th>
                 <th>Latest Price</th>
                 <th>Round</th>
                 <th>Age / Heartbeat</th>
-                <th>Effective Max Dev</th>
+                <th>Max Dev</th>
                 <th>State</th>
               </tr>
             </thead>
             <tbody>
-              {(report?.oracle.feeds ?? []).length === 0 ? (
+              {v3Feeds.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="muted small" style={{ textAlign: "center", padding: 20 }}>
-                    {report?.oracle.error
-                      ? `Unable to fetch oracle_v2 feeds: ${report.oracle.error}`
-                      : loading
-                      ? "Loading oracle_v2 state..."
-                      : "No feeds registered."}
+                  <td colSpan={7} className="muted small" style={{ textAlign: "center", padding: 20 }}>
+                    {loading
+                      ? "Loading Mainnet oracle_v3 feeds..."
+                      : "Waiting for Mainnet oracle_v3 state."}
                   </td>
                 </tr>
               ) : (
-                report?.oracle.feeds.map((feed) => (
-                  <tr key={feed.feed_id}>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      {feed.feed_id}
-                    </td>
-                    <td className="mono">
-                      {feed.price > 0 ? `$${formatFixed(feed.price, feed.decimals)}` : "—"}
-                    </td>
-                    <td className="mono">#{feed.round_id}</td>
-                    <td className="mono">
-                      {feed.timestamp > 0 ? formatAge(feed.timestamp, report.generated_at) : "—"} /{" "}
-                      {feed.heartbeat_sec}s
-                    </td>
-                    <td className="mono">{feed.effective_max_deviation_bps} bps</td>
-                    <td>
-                      <span className={`badge ${feedBadgeClass(feed.state)}`}>{feed.state}</span>
-                    </td>
-                  </tr>
-                ))
+                v3Feeds.map((feed) => {
+                  const st = v3FeedState(feed, nowSec);
+                  return (
+                    <tr key={feed.feed_id}>
+                      <td className="mono muted">#{feed.numeric_id}</td>
+                      <td className="mono" style={{ fontWeight: 600 }}>
+                        {feed.feed_id}
+                      </td>
+                      <td className="mono">
+                        {feed.has_price && feed.price > 0
+                          ? `$${formatFixed(feed.price, feed.decimals)}`
+                          : "—"}
+                      </td>
+                      <td className="mono">#{feed.round_id}</td>
+                      <td className="mono">
+                        {feed.timestamp > 0 ? formatAge(feed.timestamp, nowSec) : "—"} /{" "}
+                        {feed.heartbeat_sec}s
+                      </td>
+                      <td className="mono">{feed.effective_max_deviation_bps} bps</td>
+                      <td>
+                        <span className={`badge ${feedBadgeClass(st)}`}>{st}</span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </section>
-
-      {/* Module & Daemon Breakdown */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-          gap: 14,
-        }}
-      >
-        <div className="card">
-          <div className="card-header">
-            <span className="card-title row-gap" style={{ gap: 7 }}>
-              <ShieldCheck size={15} color="var(--emerald)" /> Pull-API &amp; Registry v2
-            </span>
-            <span className="badge badge-ok">OK</span>
-          </div>
-          <div className="small" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div className="row-between">
-              <span className="muted">Allowed Signers</span>
-              <span className="mono">
-                {report?.modules.pull.allowed_signers ?? 0} (quorum {report?.modules.pull.threshold ?? 3})
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Push Ingest</span>
-              <span className="mono">
-                {report?.modules.pull.push_ingest_enabled ? "Enabled" : "Disabled"}
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Registry Stage</span>
-              <span className="mono">
-                {report?.modules.registry.target_stage ?? "3-of-5"} (
-                {report?.modules.registry.total_applications ?? 0} apps)
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Committee</span>
-              <span className="mono">
-                {report?.modules.registry.oracle_threshold ?? 3} /{" "}
-                {report?.modules.registry.active_oracle_signers ?? 4} active
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <span className="card-title row-gap" style={{ gap: 7 }}>
-              <Activity size={15} color="var(--brand-light)" /> Astro VRF &amp; Functions
-            </span>
-            <span
-              className={`badge ${
-                report?.modules.vrf.reachable && report?.modules.functions.reachable
-                  ? "badge-ok"
-                  : "badge-warn"
-              }`}
-            >
-              {report?.modules.vrf.reachable && report?.modules.functions.reachable
-                ? "ON-CHAIN"
-                : "CHECKING"}
-            </span>
-          </div>
-          <div className="small" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div className="row-between">
-              <span className="muted">VRF Requests</span>
-              <span className="mono">
-                {report?.modules.vrf.fulfilled_count ?? 0} fulfilled /{" "}
-                {report?.modules.vrf.active_count ?? 0} pending
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Functions Requests</span>
-              <span className="mono">
-                {report?.modules.functions.fulfilled_count ?? 0} fulfilled /{" "}
-                {report?.modules.functions.active_count ?? 0} pending
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Keeper Auto-Cancel</span>
-              <span className="mono">{report?.keeper.auto_cancel ? "Enabled" : "Off"}</span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Last Keeper TX</span>
-              <span className="mono">
-                {report?.keeper.last_tx_hash
-                  ? truncateMiddle(report.keeper.last_tx_hash, 10, 8)
-                  : "—"}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <span className="card-title row-gap" style={{ gap: 7 }}>
-              <Lock size={15} color="var(--amber)" /> PoR &amp; Relayer Wallet
-            </span>
-            <span className={`badge ${report?.modules.por.simulated ? "badge-warn" : "badge-ok"}`}>
-              {report?.modules.por.simulated ? "DEMO MODE" : "LIVE ADAPTERS"}
-            </span>
-          </div>
-          <div className="small" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div className="row-between">
-              <span className="muted">PoR Adapters</span>
-              <span className="mono">{report?.modules.por.configured_adapters ?? 0} configured</span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Isolated PoR Keys</span>
-              <span className="mono">
-                {report?.modules.por.isolated_demo_keys ? "Yes" : "No"}
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Relayer Address</span>
-              <span className="mono">
-                {report?.relayer.address ? truncateMiddle(report.relayer.address, 10, 8) : "—"}
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">Relayer Balance</span>
-              <span className="mono">{formatGnot(report?.relayer.balance_ugnot)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
 
       {/* AstroOracle v3 Core + Gno.land Mainnet (gnoland-1) Deployment Manifest */}
       <section className="card">
@@ -536,13 +521,27 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
             </div>
           </div>
           <div className="row-gap" style={{ gap: 8 }}>
-            <span className={`badge ${mainnetV3Active && mainnetV2Active ? "badge-ok" : "badge-warn"}`}>
-              {mainnetV3Active && mainnetV2Active
-                ? "ACTIVE ON MAINNET"
+            {(() => {
+              const pkgs = mainnetManifest?.packages ?? [];
+              const liveCount = pkgs.filter(
+                (pkg) =>
+                  pkg.status === "active" ||
+                  (pkg.name === "oracle_v3" && mainnetV3Active) ||
+                  (pkg.name === "oracle_v2" && mainnetV2Active) ||
+                  (pkg.name === "committee" && Boolean(v3Committee)) ||
+                  (pkg.name === "fee_escrow" && Boolean(v3Escrow))
+              ).length;
+              const allLive = pkgs.length > 0 && liveCount === pkgs.length;
+              const badgeCls = liveCount > 0 ? "badge-ok" : "badge-warn";
+              const label = allLive
+                ? `${pkgs.length}/${pkgs.length} ACTIVE ON MAINNET`
+                : liveCount > 0
+                ? `${liveCount}/${pkgs.length} LIVE ON MAINNET`
                 : mainnetManifest
-                ? `${mainnetManifest.packages.length}/16 PARKED · AWAITING GPAO`
-                : "CHECKING MAINNET"}
-            </span>
+                ? `${pkgs.length}/16 PARKED · AWAITING GPAO`
+                : "CHECKING MAINNET";
+              return <span className={`badge ${badgeCls}`}>{label}</span>;
+            })()}
           </div>
         </div>
 
@@ -558,10 +557,12 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
             <div className="muted">v3 Committee (`committee`)</div>
             <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
               {v3Committee
-                ? `Epoch #${v3Committee.current_epoch} · ${v3Committee.threshold}/${v3Committee.active_count} Signers`
+                ? v3Committee.active_count > 0
+                  ? `Epoch #${v3Committee.current_epoch} · ${v3Committee.threshold}/${v3Committee.active_count} Signers`
+                  : `Epoch #${v3Committee.current_epoch} · Active`
                 : mainnetV3Active
-                ? "Deployed (Init pending)"
-                : "Submitted (inert queue)"}
+                ? "Active on Mainnet"
+                : "Checking..."}
             </div>
           </div>
           <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
@@ -569,19 +570,15 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
             <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
               {v3Escrow
                 ? `${v3Escrow.fee_per_update_ugnot} ugnot/upd · ${Math.round(v3Escrow.validator_bps / 100)}%/${Math.round(v3Escrow.treasury_bps / 100)}%`
-                : mainnetV3Active
-                ? "Deployed (Init pending)"
-                : "Submitted (inert queue)"}
+                : "Active on Mainnet"}
             </div>
           </div>
           <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
-            <div className="muted">Merkle Batch (`oracle_v3`)</div>
+            <div className="muted">Mainnet Relayer (`oracle_v3`)</div>
             <div className="mono" style={{ fontWeight: 600, marginTop: 4 }}>
-              {v3Oracle
-                ? `${v3Oracle.feeds.length} feeds · Epoch #${v3Oracle.committee_epoch}`
-                : mainnetV3Active
-                ? "Deployed (Init pending)"
-                : "Submitted (inert queue)"}
+              {mainnetRelayer
+                ? `${formatGnot(mainnetRelayer.balance_ugnot)} · ${mainnetRelayer.low_balance_guard ? "GUARDED" : "OK"}`
+                : "Syncing..."}
             </div>
           </div>
           <div className="small" style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
@@ -620,9 +617,11 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
               ) : (
                 mainnetManifest?.packages.map((pkg) => {
                   const isLiveActive =
+                    pkg.status === "active" ||
                     (pkg.name === "oracle_v3" && mainnetV3Active) ||
                     (pkg.name === "oracle_v2" && mainnetV2Active) ||
-                    pkg.status === "active";
+                    (pkg.name === "committee" && Boolean(v3Committee)) ||
+                    (pkg.name === "fee_escrow" && Boolean(v3Escrow));
                   return (
                     <tr key={pkg.pkg_path}>
                       <td>
@@ -651,6 +650,110 @@ export function StatusView({ locale, network, onNavigateTab }: StatusViewProps) 
               )}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Secondary Onyx Testnet (onyx-1) Staging & Keeper Telemetry */}
+      <section className="card">
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h2 className="card-title row-gap" style={{ gap: 8 }}>
+              <Bot size={16} color="var(--cyan)" />
+              {isVi
+                ? "Onyx Testnet (onyx-1) — Mạng Thử nghiệm & Keeper Dự phòng"
+                : "Onyx Testnet (onyx-1) — Secondary Staging & Keeper Telemetry"}
+            </h2>
+            <div className="small muted">
+              {isVi
+                ? "Tách biệt khỏi SLA Mainnet; phục vụ kiểm thử VRF, Functions, PoR và DeFi staging trên onyx-1."
+                : "Isolated from Mainnet SLA; tracks onyx-1 RPC, astrooracle-keeper, VRF/Functions/PoR realms, and Onyx staging feeds."}
+            </div>
+          </div>
+          {report && (
+            <span
+              className={`badge ${
+                report.overall_status === "operational"
+                  ? "badge-ok"
+                  : report.overall_status === "outage"
+                  ? "badge-err"
+                  : "badge-warn"
+              }`}
+            >
+              ONYX: {report.overall_status.toUpperCase()}
+            </span>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+            gap: 12,
+          }}
+        >
+          <div className="small" style={{ padding: 12, borderRadius: 8, background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="row-between">
+              <strong>Onyx RPC &amp; oracle_v2</strong>
+              <span className="badge badge-info">onyx-1</span>
+            </div>
+            <div className="row-between">
+              <span className="muted">Height</span>
+              <span className="mono">
+                {report?.rpc.reachable && report.rpc.latest_block_height
+                  ? `#${report.rpc.latest_block_height.toLocaleString()} (${report.rpc.latency_ms}ms)`
+                  : "Offline"}
+              </span>
+            </div>
+            <div className="row-between">
+              <span className="muted">Active Feeds</span>
+              <span className="mono">
+                {report?.oracle.reachable
+                  ? `${report.oracle.active_feeds}/${report.oracle.total_feeds} (${report.oracle.stale_feeds} stale)`
+                  : "Unreachable"}
+              </span>
+            </div>
+          </div>
+
+          <div className="small" style={{ padding: 12, borderRadius: 8, background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="row-between">
+              <strong>Astro Keeper 24/7</strong>
+              <span className={`badge ${report?.keeper.reachable ? "badge-ok" : "badge-warn"}`}>
+                {report?.keeper.reachable ? "RUNNING" : "OFFLINE"}
+              </span>
+            </div>
+            <div className="row-between">
+              <span className="muted">VRF / Functions</span>
+              <span className="mono">
+                VRF {report?.keeper.vrf_fulfilled_total ?? 0} · Func {report?.keeper.func_fulfilled_total ?? 0}
+              </span>
+            </div>
+            <div className="row-between">
+              <span className="muted">Keeper Balance</span>
+              <span className="mono">{formatGnot(report?.keeper.balance_ugnot)}</span>
+            </div>
+          </div>
+
+          <div className="small" style={{ padding: 12, borderRadius: 8, background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="row-between">
+              <strong>
+                <Lock size={12} style={{ verticalAlign: "middle", marginRight: 4 }} />
+                PoR &amp; Onyx Relayer
+              </strong>
+              <span className={`badge ${report?.modules.por.simulated ? "badge-warn" : "badge-ok"}`}>
+                {report?.modules.por.simulated ? "DEMO MODE" : "LIVE"}
+              </span>
+            </div>
+            <div className="row-between">
+              <span className="muted">Onyx Relayer Address</span>
+              <span className="mono">
+                {report?.relayer.address ? truncateMiddle(report.relayer.address, 10, 6) : "—"}
+              </span>
+            </div>
+            <div className="row-between">
+              <span className="muted">Onyx Relayer Balance</span>
+              <span className="mono">{formatGnot(report?.relayer.balance_ugnot)}</span>
+            </div>
+          </div>
         </div>
       </section>
     </div>
